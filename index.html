@@ -350,12 +350,17 @@
      black-on-white colors on purpose, not the theme tokens above — dark mode is for the screen, never
      for paper. Hidden on screen; @media print flips it to the only thing that prints, so the app chrome
      (sidebar, nav, whatever tab happens to be open) never ends up on the page. */
+  /* Daily Fruit logo (29 Nov 2026, same as the Financials app): black artwork on white, so on screen it sits on a small white badge
+     that also reads in dark mode. Not in the sidebar/top bar — the tagline is unreadable that small and it crowds the kiosk tablets. */
+  .df-logo{ display:inline-block; background:#fff; border-radius:8px; padding:6px 10px; line-height:0; }
+  .df-logo img{ height:40px; width:auto; display:block; }
   .print-slip-area{ display:none; }
   @media print{
     body > .app, body > .toast, body > .sync-overlay{ display:none !important; }
     .print-slip-area{ display:block !important; background:#fff; color:#111; padding:24px; font-family:Arial,Helvetica,sans-serif; }
     .print-slip{ max-width:420px; margin:0 auto; }
     .print-slip h2{ margin:0 0 2px; font-size:20px; }
+    .print-slip .print-slip-logo{ height:44px; width:auto; display:block; margin-bottom:6px; }
     .print-slip .print-slip-sub{ color:#555; font-size:12px; margin-bottom:14px; }
     .print-slip table{ width:100%; border-collapse:collapse; font-size:13px; }
     .print-slip td{ padding:5px 0; border-bottom:1px solid #ddd; vertical-align:top; }
@@ -582,6 +587,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.11.29a  — The Daily Fruit logo is on the sign-in, loading and "couldn't load" screens (on a small white badge, so it also looks right in dark mode) and at the top of the printed Goods Received Slip.
 //  v2026.11.27a  — Market vs Receiving: anyone with the page ticked (Ricky, Sandile) can now allocate a late/early Receiving ticket to the statement day it belongs to (and undo it); "Book in manually" stays owner-only, so nobody but an owner can balance a line with stock that never arrived. Tickets booked in BEFORE a statement are now only offered from the 3 days before it (was 6). Needs the new Code.gs + Auth.gs.
 //  v2026.11.26a  — NEW Market Collection page and "Driver" role, for the JHB and PTA market drivers: every buy logged today with supplier JHB MARKET or PTA MARKET (JHB / PTA tabs), grouped by agent, each with a Counted ✓ and Quality ✓ tick and a "problem" note. Ticks save straight away; Receiving shows "driver ✓" (or what's missing) next to each market delivery. Market buys on Shopping List / Quick Buy now have an optional Agent box. Needs the new Code.gs + Auth.gs.
 //  v2026.11.23b  — Confirm Prices safeguard: a price more than double, or less than half, what that product usually costs (median of its confirmed deliveries in the last 60 days) now stops and asks "is this right?" before it is saved. Catches a box price typed as a unit price (gooseberries 7 Nov: R66.60 a punnet instead of ~R32, which pushed the selling price to R103 for 10 days).
@@ -634,7 +640,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.11.27a";
+const APP_VERSION = "v2026.11.29a";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -2521,7 +2527,12 @@ function printReceivingSlip(id){
   const area = document.getElementById("printSlipArea");
   if(!area) return;
   area.innerHTML = renderReceivingSlipHtml(p);
-  window.print();
+  // Wait for the logo to load before printing (otherwise the first slip can print without it); never more than 2 s.
+  const img = area.querySelector("img");
+  if(img && !img.complete){
+    let done = false; const go = ()=>{ if(done) return; done = true; window.print(); };
+    img.addEventListener("load", go); img.addEventListener("error", go); setTimeout(go, 2000);
+  } else window.print();
 }
 
 // The always-current cost per base product — a weighted average across every line sharing the MOST
@@ -3462,7 +3473,8 @@ function renderLoading(){
     <div class="loadwrap">
       <div class="loadscene">
         <div class="loadring"><div class="loadmark">DF</div></div>
-        <h2>Daily Fruit - Procurement</h2>
+        <div class="df-logo" style="margin:14px 0 6px;"><img src="icons/daily-fruit-logo.png?v=1" alt="Daily Fruit"></div>
+        <h2>Procurement</h2>
         <p class="loadstatus">Loading the latest data<span class="loaddots"><span>.</span><span>.</span><span>.</span></span></p>
       </div>
     </div>`;
@@ -3472,8 +3484,8 @@ function renderLoadError(message){
   return `
     <div class="loginwrap">
       <div class="loginbox">
-        <div class="loginmark">DF</div>
-        <h2>Daily Fruit - Procurement</h2>
+        <div class="df-logo" style="margin-bottom:12px;"><img src="icons/daily-fruit-logo.png?v=1" alt="Daily Fruit"></div>
+        <h2>Procurement</h2>
         <p class="helptext" style="color:var(--critical);">Couldn't load the latest data.</p>
         <p class="helptext">${esc(message || "Unknown error")}</p>
         <button class="btn primary" id="retryLoadBtn" style="width:100%;margin-top:14px;padding:13px;font-size:15px;">Try again</button>
@@ -3511,8 +3523,8 @@ function renderLogin(){
   return `
     <div class="loginwrap">
       <div class="loginbox">
-        <div class="loginmark">DF</div>
-        <h2>Daily Fruit - Procurement</h2>
+        <div class="df-logo" style="margin-bottom:12px;"><img src="icons/daily-fruit-logo.png?v=1" alt="Daily Fruit"></div>
+        <h2>Procurement</h2>
         <p class="helptext">Enter your name and PIN to log in.</p>
         <input type="text" id="loginName" placeholder="Name" autocomplete="off" autofocus ${loginBusy?"disabled":""}
           value="${esc(loginNameInput)}">
@@ -4369,7 +4381,7 @@ function renderReceivingSlipHtml(p){
   const hasOrderedQty = p.qty!==undefined && p.qty!==null && p.qty!=="";
   return `
     <div class="print-slip">
-      <h2>Daily Fruit</h2>
+      <img class="print-slip-logo" src="icons/daily-fruit-logo.png?v=1" alt="Daily Fruit">
       <div class="print-slip-sub">Goods Received Slip</div>
       <table>
         <tr><td>Base product</td><td>${esc(p.baseProduct)}</td></tr>
