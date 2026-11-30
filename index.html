@@ -588,6 +588,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.01c  — Price push / export catch-up: a day whose prices were never pushed or downloaded at all is now caught up too — the next day's file carries every item from it (up to 14 days back) at today's price, so nobody has to go back and push an old day. And pushing an OLD day now skips items that already have a newer price in Sage, so it can never overwrite newer prices with older ones.
 //  v2026.12.01b  — Faster: the server now always runs in Frankfurt, next to its database (it could run near the device and then wait on every database read).
 //  v2026.12.01a  — The app now runs on its own database server (Supabase) instead of Google Sheets: same screens, much faster, no more Google limits. Logins move over WITHOUT PINs: the owner sets everyone's PIN again on the Users page. Product GP Watch is removed (Shane, 30 Nov: no longer used), with its tiles and card on the Financial Dashboard. Needs the Supabase server (dailyfruit-ops, Edge Function "procure") and the data copied over.
 //  v2026.11.30a  — The Daily Fruit logo replaces the "DF" square and name at the top of the sidebar (Shane's ask), with "Procurement & costing" under it.
@@ -644,7 +645,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.01b";
+const APP_VERSION = "v2026.12.01c";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -2851,7 +2852,8 @@ function sellingPricesMovedOn(dateStr, suggestionRows){
 // already clears the earlier day's flag (see priceExportStatus_). Only a cost difference counts — the same rule as the flag itself, so
 // a settings change (margin, min price, wastage) is not a reason to resend. Worked out only from what was sent BEFORE this day, so the
 // day's file stays the same after it has been pushed. Also picked up: items that were in a recent day's file but never reached Sage
-// at all (no price sent that day or since — e.g. held back by the 50% big-drop block on the push).
+// at all (no price sent that day or since — e.g. held back by the 50% big-drop block on the push). Since 1 Dec 2026 (Shane) this includes a
+// day that was MISSED completely (never pushed or downloaded): its items go into the next day's file at today's figures.
 const EXPORT_CATCHUP_DAYS = 14;
 const EXPORT_CATCHUP_FROM = "2026-11-06"; // first export day that carries catch-up rows
 const EXPORT_CATCHUP_FROM_UNSENT = "2026-11-01"; // earliest exported day whose never-sent items are picked up (older days were handled by hand)
@@ -2882,7 +2884,7 @@ function exportCatchUpRows_(dateStr, baseRows){
   for(let i=EXPORT_CATCHUP_DAYS; i>=1; i--){
     const dd = new Date(dateStr+"T00:00:00Z"); dd.setUTCDate(dd.getUTCDate()-i);
     const e = dd.toISOString().slice(0,10);
-    if(e < EXPORT_CATCHUP_FROM_UNSENT || !costCsvDownloadsFor(e).length) continue;
+    if(e < EXPORT_CATCHUP_FROM_UNSENT) continue; // (a day with no download at all counts too — 1 Dec 2026)
     sellingPricesMovedOnBase_(e).forEach(r=>{
       const lq = lastBefore[r.item];
       if(!(lq && lq.date >= e) && !unsent[r.item]) unsent[r.item] = e;
@@ -5941,8 +5943,12 @@ async function sagePushOpen_(){
   if(!canPushSage_()){ toast("Only an owner or procurement user can push prices to Sage"); return; }
   if(costCsvTooEarly(sellingCsvDate)){ toast("A day's prices can only be pushed from the next morning"); return; }
   if(DATA.purchaseCosts.some(p=> p.baseProduct && p.receivedDate===sellingCsvDate && needsPriceConfirm(p))){ toast("Can't push — some received deliveries still need a confirmed price (Confirm Prices tab)."); return; }
-  const rows = sellingPricesMovedOn(sellingCsvDate);
-  if(!rows.length){ toast("No items moved on this date — nothing to push"); return; }
+  let rows = sellingPricesMovedOn(sellingCsvDate);
+  // Pushing an OLD day (1 Dec 2026): an item already sent with a later day's price must not be put back to this day's older price.
+  const newerSent = new Set((DATA.priceQuotes||[]).filter(q=> q.item && String(q.date||"") > sellingCsvDate).map(q=> q.item));
+  const skippedNewer = rows.filter(r=> newerSent.has(r.item)).length;
+  if(skippedNewer){ rows = rows.filter(r=> !newerSent.has(r.item)); toast(skippedNewer+" item"+(skippedNewer===1?" already has":"s already have")+" a newer price in Sage — left out so it isn't put back to this day's older price"); }
+  if(!rows.length){ toast(skippedNewer ? "Every item on this day already has a newer price in Sage — nothing to push" : "No items moved on this date — nothing to push"); return; }
   if(rows.some(r=> r.cost===0 || r.cost===null)){ toast("Can't push — one or more items would show R0 / no cost. Fix the price first."); return; }
   if(rows.length>800){ toast("Too many prices for one push ("+rows.length+", limit 800)"); return; }
   const S = sagePush = {date:sellingCsvDate, rows:rows, phase:"loading", reading:"", active:0, risky:false, stop:false, done:0, total:0, msg:"", waiting:"", recorded:"",
