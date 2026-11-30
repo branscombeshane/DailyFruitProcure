@@ -12,6 +12,14 @@ Notes for Claude sessions working on this repo. Read before making changes.
 6. **Never open the Users sheet** (the `Users` tab in the Google Sheet). It holds staff names and PINs.
 7. **Server code deploys from the private repo.** Since 18 Nov 2026 a push to `main` in `DailyFruitProcurePrivate` deploys the Apps Script project automatically (GitHub Action, new version on the same deployment). Check the Action succeeded before pushing a front end that needs it, and say in the version-history line when a front-end change "Needs the new Code.gs".
 
+## Back end since 30 Nov 2026: Supabase
+`API_URL` points at the Supabase Edge Function `procure` (project `cswxhdjnpnnfidouhcpd`). Its code, database and tests are in the
+PRIVATE repo `branscombeshane/dailyfruit-ops` (`supabase/functions/procure/`, plan `docs/procure/PLAN.md`); a push to its `main`
+deploys it after the tests pass. Same requests and replies as before (the descriptions of Auth.gs / Code.gs below describe the
+same rules, now in that function); the old Apps Script project is frozen. PINs are stored hashed; the owner sets them on the
+Users page. Product GP Watch was removed (v2026.12.01a). Fruit Trays reads tray demand from the trays app in the same
+database, not Zoho Creator.
+
 ## What's in the repo
 
 - `index.html` is the whole front end in one file (~650 KB): HTML, CSS and JS, with no build step. It's served by GitHub Pages at `procure.dailyfruit.co.za` (see `CNAME`) from the `main` branch.
