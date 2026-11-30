@@ -69,6 +69,8 @@
   .brand .mark{width:30px;height:30px;border-radius:7px;background:var(--accent);color:var(--accent-ink);
     display:flex;align-items:center;justify-content:center;font-family:"Fraunces",serif;font-weight:600;font-size:16px;margin-bottom:9px;}
   .brand h1{font-size:17px; letter-spacing:.01em;}
+  .brand .df-logo{display:block; padding:6px 8px;} /* Shane, 30 Nov 2026: the logo in the sidebar header, full width of the sidebar */
+  .brand .df-logo img{height:auto; width:100%; max-width:200px;}
   .brand .sub{font-size:11px; color:var(--muted); margin-top:2px; text-transform:uppercase; letter-spacing:.06em;}
   nav{padding:10px; flex:1; overflow-y:auto;}
   .navbtn{
@@ -379,9 +381,8 @@
       <span class="mobiletitle" id="mobileTitle"></span>
     </div>
     <div class="brand">
-      <div class="mark">DF</div>
-      <h1>Daily Fruit</h1>
-      <div class="sub">Procurement &amp; costing</div>
+      <div class="df-logo"><img src="icons/daily-fruit-logo.png?v=1" alt="Daily Fruit"></div>
+      <div class="sub" style="margin-top:8px;">Procurement &amp; costing</div>
     </div>
     <nav id="nav"></nav>
     <div class="navfoot" id="navFootArea">
@@ -587,6 +588,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.11.30a  — The Daily Fruit logo replaces the "DF" square and name at the top of the sidebar (Shane's ask), with "Procurement & costing" under it.
 //  v2026.11.29a  — The Daily Fruit logo is on the sign-in, loading and "couldn't load" screens (on a small white badge, so it also looks right in dark mode) and at the top of the printed Goods Received Slip.
 //  v2026.11.27a  — Market vs Receiving: anyone with the page ticked (Ricky, Sandile) can now allocate a late/early Receiving ticket to the statement day it belongs to (and undo it); "Book in manually" stays owner-only, so nobody but an owner can balance a line with stock that never arrived. Tickets booked in BEFORE a statement are now only offered from the 3 days before it (was 6). Needs the new Code.gs + Auth.gs.
 //  v2026.11.26a  — NEW Market Collection page and "Driver" role, for the JHB and PTA market drivers: every buy logged today with supplier JHB MARKET or PTA MARKET (JHB / PTA tabs), grouped by agent, each with a Counted ✓ and Quality ✓ tick and a "problem" note. Ticks save straight away; Receiving shows "driver ✓" (or what's missing) next to each market delivery. Market buys on Shopping List / Quick Buy now have an optional Agent box. Needs the new Code.gs + Auth.gs.
@@ -640,7 +642,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.11.29a";
+const APP_VERSION = "v2026.11.30a";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
