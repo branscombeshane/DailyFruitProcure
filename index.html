@@ -588,6 +588,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.04a  — Market vs Receiving: tickets booked in BEFORE a statement are now only offered from the 2 days before it (was 3) — e.g. a 04 Dec statement offers tickets from 02 and 03 Dec. Front end only.
 //  v2026.12.01c  — Price push / export catch-up: a day whose prices were never pushed or downloaded at all is now caught up too — the next day's file carries every item from it (up to 14 days back) at today's price, so nobody has to go back and push an old day. And pushing an OLD day now skips items that already have a newer price in Sage, so it can never overwrite newer prices with older ones.
 //  v2026.12.01b  — Faster: the server now always runs in Frankfurt, next to its database (it could run near the device and then wait on every database read).
 //  v2026.12.01a  — The app now runs on its own database server (Supabase) instead of Google Sheets: same screens, much faster, no more Google limits. Logins move over WITHOUT PINs: the owner sets everyone's PIN again on the Users page. Product GP Watch is removed (Shane, 30 Nov: no longer used), with its tiles and card on the Financial Dashboard. Needs the Supabase server (dailyfruit-ops, Edge Function "procure") and the data copied over.
@@ -645,7 +646,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.01c";
+const APP_VERSION = "v2026.12.04a";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -1692,7 +1693,7 @@ function maTodayPending_(d){ return d >= todaySA(); }
 // Shane (10 Nov 2026): the reverse case — stock arrived Friday but the market only put the sale through (statement) on Monday. A ticket booked
 // in up to this many days BEFORE a statement day can be allocated forward to it: 6 = the week including the statement day (Shane, 10 Nov:
 // "only allow transactions from 7 days prior" — a 09 Nov statement offers tickets from 03-08 Nov). Code.gs allows up to 7, so this is the limit.
-const MA_PAID_LATER_DAYS = 3; // Shane, 27 Nov 2026: "only keep from 3 days prior" (was 6) // today's receiving may not be finished when the statement lands
+const MA_PAID_LATER_DAYS = 2; // Shane, 04 Dec 2026: "change it to 2 days prior" (27 Nov: 3, before that 6) // today's receiving may not be finished when the statement lands
 // Cancellations (Shane, 13 Nov 2026): the market books a cancelled purchase as a negative line on the statement of the day it CANCELS it.
 // Same day nets out on its own; a later-day cancellation used to leave the purchase day short and the cancel day "over". A negative line is
 // matched to the latest earlier sale with the same market, agent, commodity and the same number of packs, within MA_CANCEL_DAYS, each sale
