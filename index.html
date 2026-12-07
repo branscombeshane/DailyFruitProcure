@@ -591,6 +591,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.07a  — Shopping List: "Share to WhatsApp" makes phone-sized pictures of the list for the WhatsApp group (on a phone it opens the share sheet — pick WhatsApp; on a computer the pictures download), and "PDF" makes the same pages as a PDF. Most urgent first: Critical items still to buy, Critical items already ordered or sorted, then Consider Buying the same way, then Overstocked (don't buy). Shows stock vs target, how much is needed and what was done today (ordered / received / unable / enough stock). Quantities only — no prices. Front end only.
 //  v2026.12.04b  — Review fixes. (1) A save that doesn't reach the server (weak signal, no answer within a minute) now stays on the screen with a red "Not saved yet" banner and is sent again automatically every 20 seconds and when the signal comes back ("Retry now" / "Discard"); the sidebar shows Synced / Syncing… / Not saved / Offline, and closing or logging out asks first. Saves run one at a time, and the background refresh can no longer put old data back over a save that finished while it loaded. (2) "Today" is South African time everywhere (it was UTC in about 10 places, a day out before 02:00). (3) Input Stock Levels follows tonight's date instead of the date the page was first opened. (4) Log stock with no order on file can't be tapped twice; ✕ is gone from received lines on Shopping List / Quick Buy and every delete asks first; "Unable to buy" / "Have enough stock" are refused once stock was received against today's order and ask before deleting open lines; Purchase Costs asks before deleting and only an owner can delete a received line; a quantity of 0 or less is refused. (5) Price Export: an old day's downloaded file leaves out items that already have a newer price in Sage; a pushed price counts as sent only when both companies hold it (so the catch-up repairs the other one); a Product Mix whose % lines don't total 100% is not priced (red banner on Price Export). (6) Users: a typed PIN is forgotten by the browser after the save, the new-user PIN is hidden, removing a user asks first. (7) Old Product GP Watch code removed. Front end only.
 //  v2026.12.04a  — Market vs Receiving: tickets booked in BEFORE a statement are now only offered from the 2 days before it (was 3) — e.g. a 04 Dec statement offers tickets from 02 and 03 Dec. Front end only.
 //  v2026.12.01c  — Price push / export catch-up: a day whose prices were never pushed or downloaded at all is now caught up too — the next day's file carries every item from it (up to 14 days back) at today's price, so nobody has to go back and push an old day. And pushing an OLD day now skips items that already have a newer price in Sage, so it can never overwrite newer prices with older ones.
@@ -650,7 +651,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.04b";
+const APP_VERSION = "v2026.12.07a";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -4003,6 +4004,10 @@ function renderShoppingList(){
   return `
     <div class="pagehead">
       <div><h2>Shopping List</h2><p>Compares your most recent stock take against your Calculated Holdings target for every base product, so you can see at a glance what's critically low, what's worth buying, and what's overstocked.${isPeakDay(todaySA()) ? ` <strong>Peak stock-up day:</strong> Critical is flagged at or below ${round2(criticalPctFor(todaySA())*100)}% of target today (usually ${round2((Number(DATA.shoppingList.criticalPct)||0.25)*100)}%).` : ""}</p></div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;" title="For the WhatsApp group: Critical and Consider Buying with what is still to buy, quantities only (no prices). Uses the whole list, not the filters below.">
+        <button class="btn primary" id="slShareImages">📤 Share to WhatsApp</button>
+        <button class="btn" id="slSharePdf">PDF</button>
+      </div>
     </div>
     ${(()=>{ const sc = stockCountCoverage_(); return sc.complete ? "" : `<div class="banner critical">⚠ Last night's stock take (${esc(shortDayLabel(sc.since))}) is incomplete — ${sc.missing.length} of ${sc.total} items were not counted: ${sc.missing.slice(0,10).map(m=>esc(m.baseProduct)).join(", ")}${sc.missing.length>10?" and "+(sc.missing.length-10)+" more":""}. They show an OLDER count, so their status and suggested buy may be wrong. <button class="btn small" data-goto-tab="stocktake">Open Stock Take →</button></div>`; })()}
     ${weekendMode ? `<div class="banner info"><div style="flex:1;min-width:240px;">🗓 <b>Weekend cover is on.</b> Today's holding targets are raised where needed so the stock lasts until Monday's delivery arrives — nobody buys on Sunday and Monday is the biggest sales day. The 🗓 marks a raised target; <b>Monday at risk</b> counts products that will still be short after what is already coming in today.</div></div>` : ""}
@@ -4029,6 +4034,247 @@ function renderShoppingList(){
         </table></div>
       </div>
     </div>`;
+}
+
+// ---------- Shopping List to post on WhatsApp (Shane, 7 Dec 2026) ----------
+// "Add a PDF download in the shopping list with the breakdown of what's critical etc., to post on our WhatsApp group so everyone can
+// see the data." The same pages are made two ways: phone-sized PICTURES (WhatsApp shows them straight in the chat — nobody has to open
+// a file, which is why this is the main button) and a PDF of those same pages. Most urgent first: Critical items nobody has bought yet,
+// then Critical items already ordered, then Consider Buying the same way, then what not to buy (overstocked). Quantities only — no
+// prices or costs, because the group is wider than the people who should see them. Uses the whole list (not the page's filters) and
+// leaves out hidden categories, like the page. Drawn on a canvas: no outside library, so it works on any phone the app runs on.
+const SLS_W = 1080, SLS_H = 1920, SLS_PAD = 48;
+const SLS_FONT = '-apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif';
+const SLS_C = {crit:"#B23A2E", critSoft:"#FBE6E2", buy:"#B4790E", buySoft:"#FBF0DC", ok:"#3F6C4B", okSoft:"#E6EEE7", over:"#5F6B63", overSoft:"#ECEEEC",
+  ink:"#1F2420", muted:"#5F6B63", line:"#E3DFD2", brand:"#DE6D2A", page:"#FFFFFF"};
+let shoppingShareBusy_ = false;
+
+// What today's buying has done about a product: ordered / received / unable / enough stock / nothing yet.
+function shoppingShareState_(r, today){
+  const lines = purchaseEntriesForDate(r.baseProduct, today).filter(p=> !isNotReceived(p));
+  const unit = r.procUnit || "";
+  if(lines.length){
+    const got = lines.reduce((a,p)=> a + (Number(isReceived(p) ? p.receivedQty : p.qty)||0), 0);
+    const allIn = lines.every(p=> isReceived(p));
+    const sup = Array.from(new Set(lines.map(p=> p.supplier).filter(Boolean)));
+    const short = r.toBuy && got < r.toBuy - 0.005;
+    return {done: !short, kind: short ? "part" : "done", // part-ordered stays under "still to buy"
+      text: (allIn ? "✓ Received " : "✓ Ordered ") + fmtNum(got, got%1?2:0) + (short ? " of " + fmtNum(r.toBuy,0) : "") + (unit ? " " + unit : "") + (sup.length ? " · " + (sup.length>2 ? sup.length + " suppliers" : sup.join(", ")) : "")};
+  }
+  const issue = unableEntryForDate(r.baseProduct, today);
+  if(issue && issue.reason===SUFFICIENT_STOCK_REASON) return {done:true, kind:"info", text:"Enough stock till tomorrow"};
+  if(issue) return {done:true, kind:"info", text:"✗ Unable to buy: " + (issue.reason||"")};
+  return {done:false, kind:"todo", text:"NOT BOUGHT YET"};
+}
+function shoppingShareModel_(){
+  const today = todaySA();
+  const hiddenCats = hiddenCategorySet();
+  const all = shoppingListComputed().filter(r=> !hiddenCats.has(r.category||"Uncategorized"));
+  const counts = {Critical:0, Buy:0, OK:0, Overstocked:0, "No stock take":0};
+  all.forEach(r=>{ if(counts[r.status]!==undefined) counts[r.status]++; });
+  const withState = (list)=> list.map(r=> Object.assign({}, r, {share: shoppingShareState_(r, today)}));
+  const crit = withState(all.filter(r=> r.status==="Critical")), buy = withState(all.filter(r=> r.status==="Buy"));
+  const weekend = !!weekendCoverDays_(today);
+  return {
+    today, weekend, peak: isPeakDay(today), counts, cover: stockCountCoverage_(),
+    critTodo: crit.filter(r=> !r.share.done), critDone: crit.filter(r=> r.share.done),
+    buyTodo: buy.filter(r=> !r.share.done), buyDone: buy.filter(r=> r.share.done),
+    monRisk: weekend ? withState(all.filter(r=> r.atRisk && r.status!=="Critical" && r.status!=="Buy")) : [],
+    noCount: all.filter(r=> r.status==="No stock take"),
+    over: all.filter(r=> r.status==="Overstocked" && r.currentStock>0),
+    by: currentUser ? currentUser.name : "",
+    at: new Date().toLocaleTimeString("en-ZA",{hour:"2-digit", minute:"2-digit", hour12:false, timeZone:"Africa/Johannesburg"}),
+  };
+}
+function slsFit_(ctx, text, maxW){
+  text = String(text||"");
+  if(ctx.measureText(text).width <= maxW) return text;
+  while(text.length > 1 && ctx.measureText(text + "…").width > maxW) text = text.slice(0, -1);
+  return text + "…";
+}
+function slsRound_(ctx, x, y, w, h, rad, fill){
+  ctx.beginPath(); ctx.moveTo(x+rad, y); ctx.arcTo(x+w, y, x+w, y+h, rad); ctx.arcTo(x+w, y+h, x, y+h, rad); ctx.arcTo(x, y+h, x, y, rad); ctx.arcTo(x, y, x+w, y, rad); ctx.closePath();
+  ctx.fillStyle = fill; ctx.fill();
+}
+// Lays the items out on 1080×1920 pages (portrait phone shape — a very long single picture gets shrunk by WhatsApp until it can't be read).
+function shoppingShareCanvases_(){
+  const m = shoppingShareModel_();
+  const dayLabel = new Date(m.today+"T12:00:00Z").toLocaleDateString("en-ZA",{weekday:"long", day:"numeric", month:"long", year:"numeric", timeZone:"UTC"});
+  const items = [];
+  const section = (title, color, soft, rows, kind)=>{ if(!rows.length) return; items.push({t:"sec", title, color, soft, n:rows.length}); rows.forEach(r=> items.push({t:kind, r, color, soft})); };
+  section("CRITICAL — STILL TO BUY", SLS_C.crit, SLS_C.critSoft, m.critTodo, "row");
+  section("CRITICAL — ORDERED OR SORTED", SLS_C.crit, SLS_C.critSoft, m.critDone, "row");
+  section("CONSIDER BUYING — STILL TO BUY", SLS_C.buy, SLS_C.buySoft, m.buyTodo, "row");
+  section("CONSIDER BUYING — ORDERED OR SORTED", SLS_C.buy, SLS_C.buySoft, m.buyDone, "row");
+  section("MONDAY AT RISK — WON'T LAST THE WEEKEND", SLS_C.crit, SLS_C.critSoft, m.monRisk, "row");
+  section("NOT COUNTED — NO STOCK FIGURE", SLS_C.over, SLS_C.overSoft, m.noCount, "small");
+  section("OVERSTOCKED — DON'T BUY", SLS_C.over, SLS_C.overSoft, m.over, "small");
+  if(!items.length) items.push({t:"none"});
+  const H = {sec:84, row:118, small:62, none:200};
+  const FIRST_TOP = 640, NEXT_TOP = 170, BOTTOM = SLS_H - 96;
+  // paginate (a section that runs onto a new page gets its heading again, marked "continued")
+  const pages = [[]]; let y = FIRST_TOP, curSec = null;
+  items.forEach((it, i)=>{
+    if(it.t==="sec") curSec = it;
+    let need = H[it.t];
+    if(it.t==="sec") need += H.row; // never leave a heading alone at the foot of a page
+    if(y + need > BOTTOM){
+      pages.push([]); y = NEXT_TOP;
+      if(it.t!=="sec" && curSec){ pages[pages.length-1].push(Object.assign({}, curSec, {cont:true})); y += H.sec; }
+    }
+    pages[pages.length-1].push(it); y += H[it.t];
+  });
+  return pages.map((items, pi)=>{
+    const cv = document.createElement("canvas"); cv.width = SLS_W; cv.height = SLS_H;
+    const ctx = cv.getContext("2d"); ctx.textBaseline = "alphabetic";
+    ctx.fillStyle = SLS_C.page; ctx.fillRect(0, 0, SLS_W, SLS_H);
+    const W = SLS_W - SLS_PAD*2;
+    let y;
+    if(pi===0){
+      ctx.fillStyle = SLS_C.brand; ctx.fillRect(0, 0, SLS_W, 14);
+      ctx.fillStyle = SLS_C.ink; ctx.font = "800 60px "+SLS_FONT; ctx.fillText("Shopping List", SLS_PAD, 104);
+      ctx.fillStyle = SLS_C.brand; ctx.font = "700 30px "+SLS_FONT; ctx.textAlign = "right"; ctx.fillText("DAILY FRUIT", SLS_W-SLS_PAD, 100); ctx.textAlign = "left";
+      ctx.fillStyle = SLS_C.ink; ctx.font = "600 36px "+SLS_FONT; ctx.fillText(dayLabel, SLS_PAD, 156);
+      // notes under the date
+      const notes = [];
+      if(m.cover.complete) notes.push({c:SLS_C.ok, s:"✓ Stock count from last night (" + shortDayLabel(m.cover.since) + ") is complete"});
+      else notes.push({c:SLS_C.crit, s:"⚠ " + m.cover.missing.length + " of " + m.cover.total + " items not counted last night — older figures used"});
+      if(m.weekend) notes.push({c:SLS_C.buy, s:"Weekend cover on: targets raised to last until Monday's delivery"});
+      else if(m.peak) notes.push({c:SLS_C.buy, s:"Peak day: the Critical level is raised today"});
+      ctx.font = "500 28px "+SLS_FONT;
+      notes.forEach((n, i)=>{ ctx.fillStyle = n.c; ctx.fillText(slsFit_(ctx, n.s, W), SLS_PAD, 206 + i*40); });
+      // tiles
+      const tiles = [["Critical", m.counts.Critical, SLS_C.crit, SLS_C.critSoft], ["Consider buying", m.counts.Buy, SLS_C.buy, SLS_C.buySoft], ["OK", m.counts.OK, SLS_C.ok, SLS_C.okSoft], ["Overstocked", m.counts.Overstocked, SLS_C.over, SLS_C.overSoft]];
+      const gap = 18, tw = (W - gap*3)/4, ty = 300;
+      tiles.forEach((t, i)=>{
+        const x = SLS_PAD + i*(tw+gap);
+        slsRound_(ctx, x, ty, tw, 170, 18, t[3]);
+        ctx.fillStyle = t[2]; ctx.fillRect(x, ty+18, 8, 134);
+        ctx.font = "800 76px "+SLS_FONT; ctx.fillText(String(t[1]), x+28, ty+100);
+        let fs = 26; ctx.font = "600 "+fs+"px "+SLS_FONT;
+        while(fs>18 && ctx.measureText(t[0]).width > tw-40){ fs--; ctx.font = "600 "+fs+"px "+SLS_FONT; }
+        ctx.fillText(slsFit_(ctx, t[0], tw-40), x+28, ty+146);
+      });
+      // the one line that matters most
+      const todo = m.critTodo.length;
+      slsRound_(ctx, SLS_PAD, 500, W, 100, 18, todo ? SLS_C.crit : SLS_C.ok);
+      ctx.fillStyle = "#FFFFFF"; ctx.font = "800 40px "+SLS_FONT;
+      ctx.fillText(slsFit_(ctx, todo ? (todo + " critical item" + (todo===1?"":"s") + " still to buy") : (m.counts.Critical ? "Every critical item is ordered or sorted ✓" : "Nothing is critical today ✓"), W-56), SLS_PAD+28, 564);
+      y = FIRST_TOP;
+    } else {
+      ctx.fillStyle = SLS_C.brand; ctx.fillRect(0, 0, SLS_W, 14);
+      ctx.fillStyle = SLS_C.ink; ctx.font = "800 44px "+SLS_FONT; ctx.fillText("Shopping List", SLS_PAD, 84);
+      ctx.fillStyle = SLS_C.muted; ctx.font = "600 30px "+SLS_FONT; ctx.fillText(dayLabel, SLS_PAD, 128);
+      y = NEXT_TOP;
+    }
+    items.forEach(it=>{
+      if(it.t==="sec"){
+        slsRound_(ctx, SLS_PAD, y+12, W, 60, 12, it.color);
+        ctx.fillStyle = "#FFFFFF"; ctx.font = "800 30px "+SLS_FONT;
+        ctx.fillText(slsFit_(ctx, it.title + (it.cont ? " (continued)" : ""), W-140), SLS_PAD+22, y+53);
+        ctx.textAlign = "right"; ctx.fillText(String(it.n), SLS_W-SLS_PAD-22, y+53); ctx.textAlign = "left";
+        y += H.sec; return;
+      }
+      if(it.t==="none"){
+        ctx.fillStyle = SLS_C.ok; ctx.font = "700 40px "+SLS_FONT; ctx.fillText("Nothing to buy — every item is at or above target.", SLS_PAD, y+90);
+        y += H.none; return;
+      }
+      const r = it.r, unit = r.procUnit ? " " + r.procUnit : "";
+      if(it.t==="small"){
+        ctx.fillStyle = SLS_C.ink; ctx.font = "600 30px "+SLS_FONT;
+        const right = r.status==="No stock take" ? "no count" : ("stock " + fmtNum(r.currentStock, r.currentStock%1?2:0) + " / target " + fmtNum(r.recommended,0) + unit);
+        ctx.font = "500 26px "+SLS_FONT; const rw = ctx.measureText(right).width;
+        ctx.fillStyle = SLS_C.muted; ctx.textAlign = "right"; ctx.fillText(right, SLS_W-SLS_PAD-8, y+42); ctx.textAlign = "left";
+        ctx.fillStyle = SLS_C.ink; ctx.font = "600 30px "+SLS_FONT; ctx.fillText(slsFit_(ctx, r.baseProduct, W - rw - 40), SLS_PAD+8, y+42);
+        ctx.fillStyle = SLS_C.line; ctx.fillRect(SLS_PAD, y+H.small-1, W, 1);
+        y += H.small; return;
+      }
+      // a product row: name + how much is needed, then stock vs target + what has been done about it today
+      const st = r.share, todo = !st.done;
+      if(todo){ ctx.fillStyle = it.soft; ctx.fillRect(SLS_PAD, y+6, W, H.row-12); }
+      ctx.fillStyle = it.color; ctx.fillRect(SLS_PAD, y+6, 10, H.row-12);
+      const need = r.toBuy ? "Need " + fmtNum(r.toBuy,0) + unit : "";
+      ctx.font = "800 34px "+SLS_FONT; const nw = ctx.measureText(need).width;
+      ctx.fillStyle = todo ? it.color : SLS_C.muted; ctx.textAlign = "right"; ctx.fillText(need, SLS_W-SLS_PAD-18, y+52); ctx.textAlign = "left";
+      ctx.fillStyle = SLS_C.ink; ctx.font = "700 34px "+SLS_FONT; ctx.fillText(slsFit_(ctx, r.baseProduct, W - nw - 70), SLS_PAD+30, y+52);
+      const pct = (r.ratio!==null && r.ratio!==undefined) ? " (" + Math.round(r.ratio*100) + "%)" : "";
+      let left = "Stock " + (r.currentStock!==null ? fmtNum(r.currentStock, r.currentStock%1?2:0) : "—") + " of " + fmtNum(r.recommended,0) + unit + pct;
+      if(r.atRisk) left += " · Monday short " + fmtNum(r.mondayGap,0);
+      ctx.font = (todo ? "800 " : "600 ") + "28px "+SLS_FONT;
+      const sText = slsFit_(ctx, st.text, W*0.55);
+      const sw = ctx.measureText(sText).width;
+      ctx.fillStyle = st.kind==="todo" ? SLS_C.crit : (st.kind==="part" ? SLS_C.buy : (st.kind==="done" ? SLS_C.ok : SLS_C.muted));
+      ctx.textAlign = "right"; ctx.fillText(sText, SLS_W-SLS_PAD-18, y+94); ctx.textAlign = "left";
+      ctx.fillStyle = SLS_C.muted; ctx.font = "500 28px "+SLS_FONT; ctx.fillText(slsFit_(ctx, left, W - sw - 70), SLS_PAD+30, y+94);
+      y += H.row;
+    });
+    // footer
+    ctx.fillStyle = SLS_C.line; ctx.fillRect(SLS_PAD, SLS_H-80, W, 2);
+    ctx.fillStyle = SLS_C.muted; ctx.font = "500 24px "+SLS_FONT;
+    ctx.fillText(slsFit_(ctx, "Made " + m.at + (m.by ? " by " + m.by : "") + " · Daily Fruit Procurement · quantities only", W-200), SLS_PAD, SLS_H-38);
+    ctx.textAlign = "right"; ctx.fillText("Page " + (pi+1) + " of " + pages.length, SLS_W-SLS_PAD, SLS_H-38); ctx.textAlign = "left";
+    return cv;
+  });
+}
+function slsBlob_(cv, type, q){ return new Promise((res, rej)=> cv.toBlob(b=> b ? res(b) : rej(new Error("Could not make the picture")), type, q)); }
+function downloadBlob_(name, blob){
+  const url = URL.createObjectURL(blob), a = document.createElement("a");
+  a.href = url; a.download = name; document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(()=> URL.revokeObjectURL(url), 4000);
+}
+// A plain PDF with one picture per page (JPEG pages, so it stays small enough to send).
+async function slsPdf_(canvases){
+  const enc = new TextEncoder(), parts = [], offs = []; let len = 0;
+  const push = (x)=>{ const b = typeof x==="string" ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  const PW = 540, PH = 960; // points: the same 9:16 shape as the pictures
+  push("%PDF-1.4\n");
+  const n = canvases.length, kids = [];
+  for(let i=0;i<n;i++) kids.push((3+i*3) + " 0 R");
+  offs[1] = len; push("1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n");
+  offs[2] = len; push("2 0 obj\n<< /Type /Pages /Kids [" + kids.join(" ") + "] /Count " + n + " >>\nendobj\n");
+  for(let i=0;i<n;i++){
+    const pid = 3+i*3, cid = pid+1, iid = pid+2, cv = canvases[i];
+    const jpg = new Uint8Array(await (await slsBlob_(cv, "image/jpeg", 0.9)).arrayBuffer());
+    offs[pid] = len; push(pid + " 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 " + PW + " " + PH + "] /Resources << /XObject << /Im0 " + iid + " 0 R >> >> /Contents " + cid + " 0 R >>\nendobj\n");
+    const cs = "q " + PW + " 0 0 " + PH + " 0 0 cm /Im0 Do Q";
+    offs[cid] = len; push(cid + " 0 obj\n<< /Length " + cs.length + " >>\nstream\n" + cs + "\nendstream\nendobj\n");
+    offs[iid] = len; push(iid + " 0 obj\n<< /Type /XObject /Subtype /Image /Width " + cv.width + " /Height " + cv.height + " /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length " + jpg.length + " >>\nstream\n");
+    push(jpg); push("\nendstream\nendobj\n");
+  }
+  const size = 3 + n*3, xref = len;
+  let x = "xref\n0 " + size + "\n0000000000 65535 f \n";
+  for(let o=1;o<size;o++) x += String(offs[o]).padStart(10, "0") + " 00000 n \n";
+  push(x + "trailer\n<< /Size " + size + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF\n");
+  return new Blob(parts, {type:"application/pdf"});
+}
+// mode "images": share the pictures (phone: the share sheet, pick WhatsApp; computer: they download). mode "pdf": share/download the PDF.
+async function shoppingShare_(mode, btn){
+  if(shoppingShareBusy_) return;
+  shoppingShareBusy_ = true;
+  const label = btn ? btn.textContent : "";
+  if(btn){ btn.disabled = true; btn.textContent = "Preparing…"; }
+  setSyncBusy(true);
+  try{
+    await new Promise(r=> setTimeout(r, 30)); // let the button and the sync pill show before the drawing starts
+    const canvases = shoppingShareCanvases_();
+    const base = "Shopping list " + todaySA();
+    let files;
+    if(mode==="pdf") files = [new File([await slsPdf_(canvases)], base + ".pdf", {type:"application/pdf"})];
+    else files = await Promise.all(canvases.map(async (cv, i)=> new File([await slsBlob_(cv, "image/png")], base + (canvases.length>1 ? " (" + (i+1) + " of " + canvases.length + ")" : "") + ".png", {type:"image/png"})));
+    const phone = matchMedia("(pointer:coarse)").matches;
+    if(phone && navigator.canShare && navigator.canShare({files})){
+      try{ await navigator.share({files, title: base}); }
+      catch(e){ if(e && e.name!=="AbortError") throw e; } // AbortError = closed the share sheet
+    } else {
+      for(const f of files){ downloadBlob_(f.name, f); await new Promise(r=> setTimeout(r, 400)); }
+      toast(files.length===1 ? "Downloaded " + files[0].name : "Downloaded " + files.length + " pictures — attach them in WhatsApp");
+    }
+  }catch(e){
+    toast("Couldn't make the shopping list " + (mode==="pdf" ? "PDF" : "pictures") + ": " + (e && e.message ? e.message : e));
+  }
+  setSyncBusy(false);
+  shoppingShareBusy_ = false;
+  if(btn && btn.isConnected){ btn.disabled = false; btn.textContent = label; }
 }
 
 // % of stock on hand vs. holding target, shared by the Quick Buy list and entry screen.
@@ -7744,6 +7990,8 @@ function wireTabEvents(){
   }
 
   if(currentTab==="shoppinglist"){
+    { const b1 = document.getElementById("slShareImages"); if(b1) b1.addEventListener("click", ()=> shoppingShare_("images", b1));
+      const b2 = document.getElementById("slSharePdf"); if(b2) b2.addEventListener("click", ()=> shoppingShare_("pdf", b2)); }
     const shoppingSearchInput = document.getElementById("shoppingSearchInput");
     if(shoppingSearchInput){
       shoppingSearchInput.addEventListener("input", (e)=>{
