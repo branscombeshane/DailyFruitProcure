@@ -276,6 +276,15 @@
   #sagePushModal .sphead h3{margin:0 0 2px;}
   #sagePushModal .spbody{padding:14px 18px; overflow:auto; flex:1;}
   #sagePushModal .spnote{padding:12px 18px; border-top:1px solid var(--line); display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;}
+  #morningWaModal .spback{position:fixed; inset:0; z-index:70; background:rgba(20,24,26,.55); display:flex; align-items:center; justify-content:center; padding:16px;}
+  #morningWaModal .spbox{background:var(--surface); color:var(--ink); border:1px solid var(--line); border-radius:12px; box-shadow:var(--shadow); width:min(720px,100%); max-height:92vh; display:flex; flex-direction:column; overflow:hidden;}
+  #morningWaModal .sphead{padding:14px 18px; border-bottom:1px solid var(--line);}
+  #morningWaModal .sphead h3{margin:0 0 2px;}
+  #morningWaModal .spbody{padding:14px 18px; overflow:auto; flex:1;}
+  #morningWaModal .spnote{padding:12px 18px; border-top:1px solid var(--line); display:flex; gap:8px; justify-content:flex-end; flex-wrap:wrap;}
+  #morningWaModal .mwrow{display:flex; gap:8px; margin-bottom:6px; align-items:center;}
+  #morningWaModal .mwrow input{flex:1; min-width:0;}
+  #morningWaModal pre{white-space:pre-wrap; background:var(--surface-2); border:1px solid var(--line); border-radius:8px; padding:10px; font-size:12.5px; margin:6px 0 0;}
   #sagePushModal .sptiles{display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;}
   #sagePushModal .sptabs{display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;}
   #sagePushModal .sptab{display:flex; flex-direction:column; align-items:flex-start; gap:2px; min-width:200px; padding:9px 14px; border:1px solid var(--line); border-radius:9px; background:var(--surface-2); color:var(--ink); cursor:pointer; font:inherit; text-align:left;}
@@ -591,6 +600,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.07b  — Shopping List: "📲 Morning WhatsApp" (owner) — the server now sends today's Shopping List as a PDF on WhatsApp every morning at 04:30 to the people listed there (each on their own, from the company number; WhatsApp doesn't let a business post into a group). Switch it on, add names and cell numbers, preview the PDF, send a test. Needs the new procure server and an approved WhatsApp template (the box shows exactly what to create).
 //  v2026.12.07a  — Shopping List: "Share to WhatsApp" makes phone-sized pictures of the list for the WhatsApp group (on a phone it opens the share sheet — pick WhatsApp; on a computer the pictures download), and "PDF" makes the same pages as a PDF. Most urgent first: Critical items still to buy, Critical items already ordered or sorted, then Consider Buying the same way, then Overstocked (don't buy). Shows stock vs target, how much is needed and what was done today (ordered / received / unable / enough stock). Quantities only — no prices. Front end only.
 //  v2026.12.04b  — Review fixes. (1) A save that doesn't reach the server (weak signal, no answer within a minute) now stays on the screen with a red "Not saved yet" banner and is sent again automatically every 20 seconds and when the signal comes back ("Retry now" / "Discard"); the sidebar shows Synced / Syncing… / Not saved / Offline, and closing or logging out asks first. Saves run one at a time, and the background refresh can no longer put old data back over a save that finished while it loaded. (2) "Today" is South African time everywhere (it was UTC in about 10 places, a day out before 02:00). (3) Input Stock Levels follows tonight's date instead of the date the page was first opened. (4) Log stock with no order on file can't be tapped twice; ✕ is gone from received lines on Shopping List / Quick Buy and every delete asks first; "Unable to buy" / "Have enough stock" are refused once stock was received against today's order and ask before deleting open lines; Purchase Costs asks before deleting and only an owner can delete a received line; a quantity of 0 or less is refused. (5) Price Export: an old day's downloaded file leaves out items that already have a newer price in Sage; a pushed price counts as sent only when both companies hold it (so the catch-up repairs the other one); a Product Mix whose % lines don't total 100% is not priced (red banner on Price Export). (6) Users: a typed PIN is forgotten by the browser after the save, the new-user PIN is hidden, removing a user asks first. (7) Old Product GP Watch code removed. Front end only.
 //  v2026.12.04a  — Market vs Receiving: tickets booked in BEFORE a statement are now only offered from the 2 days before it (was 3) — e.g. a 04 Dec statement offers tickets from 02 and 03 Dec. Front end only.
@@ -651,7 +661,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.07a";
+const APP_VERSION = "v2026.12.07b";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -4007,6 +4017,7 @@ function renderShoppingList(){
       <div style="display:flex;gap:8px;flex-wrap:wrap;" title="For the WhatsApp group: Critical and Consider Buying with what is still to buy, quantities only (no prices). Uses the whole list, not the filters below.">
         <button class="btn primary" id="slShareImages">📤 Share to WhatsApp</button>
         <button class="btn" id="slSharePdf">PDF</button>
+        ${isOwner() ? `<button class="btn" id="slMorningWa" title="Owner: who gets the list on WhatsApp every morning at 04:30">📲 Morning WhatsApp</button>` : ""}
       </div>
     </div>
     ${(()=>{ const sc = stockCountCoverage_(); return sc.complete ? "" : `<div class="banner critical">⚠ Last night's stock take (${esc(shortDayLabel(sc.since))}) is incomplete — ${sc.missing.length} of ${sc.total} items were not counted: ${sc.missing.slice(0,10).map(m=>esc(m.baseProduct)).join(", ")}${sc.missing.length>10?" and "+(sc.missing.length-10)+" more":""}. They show an OLDER count, so their status and suggested buy may be wrong. <button class="btn small" data-goto-tab="stocktake">Open Stock Take →</button></div>`; })()}
@@ -4275,6 +4286,128 @@ async function shoppingShare_(mode, btn){
   setSyncBusy(false);
   shoppingShareBusy_ = false;
   if(btn && btn.isConnected){ btn.disabled = false; btn.textContent = label; }
+}
+
+// ---------- Morning WhatsApp (Shane, 7 Dec 2026: "make this list autosend ... each morning ... 04h30 / Me, Sandile, Ricky and Luke") ----------
+// The SERVER sends it (procure/morning.ts in dailyfruit-ops, pg_cron 04:30): the same list as the buttons above, as a PDF, to each person
+// on its own from the company WhatsApp number — WhatsApp doesn't let a business post into a group people made. This box is where the
+// owner lists who gets it, switches it on, previews the PDF and sends a test. Numbers are kept on the server (owner-only), never in getData.
+let morningWa_ = null; // {loading, busy, msg, info, rows:[{name, phone}], on, testPhone}
+const MORNING_WA_TEMPLATE_BODY = "Good morning. Here is the shopping list for {{1}}: {{2}} critical items still to buy and {{3}} items to consider buying. {{4}} The full list is in the attached PDF.";
+function morningWaOpen_(){
+  morningWa_ = {loading:true, busy:"", msg:"", info:null, rows:[], on:false, testPhone:""};
+  morningWaDraw_();
+  morningWaLoad_();
+}
+async function morningWaLoad_(){
+  setSyncBusy(true);
+  try{
+    const {result} = await apiPost_({action:"getMorningList"}, 60000);
+    if(!morningWa_) return;
+    if(!result || !result.ok) throw new Error(result && result.error ? result.error : "No answer from the server");
+    morningWa_.info = result; morningWa_.on = !!result.on;
+    morningWa_.rows = (result.recipients||[]).map(r=> ({name:r.name, phone:"+" + r.phone}));
+    if(!morningWa_.rows.length) morningWa_.rows = [{name:"",phone:""}];
+  }catch(e){ if(morningWa_) morningWa_.msg = "Couldn't load the morning WhatsApp settings: " + (e && e.message ? e.message : e); }
+  setSyncBusy(false);
+  if(morningWa_){ morningWa_.loading = false; morningWaDraw_(); }
+}
+function morningWaCollect_(){
+  const el = document.getElementById("morningWaModal"); if(!el || !morningWa_) return;
+  morningWa_.rows = Array.from(el.querySelectorAll(".mwrow[data-mw-row]")).map(r=> ({name:r.querySelector("[data-mw=name]").value, phone:r.querySelector("[data-mw=phone]").value}));
+  const on = el.querySelector("[data-mw=on]"); if(on) morningWa_.on = on.checked;
+  const tp = el.querySelector("[data-mw=testphone]"); if(tp) morningWa_.testPhone = tp.value;
+}
+function morningWaDraw_(){
+  let el = document.getElementById("morningWaModal");
+  if(!el){ el = document.createElement("div"); el.id = "morningWaModal"; document.body.appendChild(el); }
+  const S = morningWa_;
+  if(!S){ el.innerHTML = ""; return; }
+  const I = S.info, busy = !!S.busy;
+  let body;
+  if(S.loading) body = `<div class="helptext"><span class="sync-spinner" style="vertical-align:middle;"></span> Loading…</div>`;
+  else {
+    const setup = [];
+    if(I && I.missing && I.missing.length) setup.push(`<div class="banner critical">The server can't reach WhatsApp yet — add ${esc(I.missing.join(", "))} to the Supabase Edge Function secrets.</div>`);
+    else if(I && I.template){
+      const T = I.template;
+      if(!T.found || T.status!=="APPROVED" || T.header!=="DOCUMENT"){
+        const why = !T.found ? "The WhatsApp template doesn't exist yet." : (T.status!=="APPROVED" ? `The WhatsApp template is <b>${esc(T.status)}</b> — Meta has to approve it before anything can be sent.` : "The WhatsApp template needs a <b>Document</b> header (the PDF goes there).");
+        setup.push(`<div class="banner warn" style="display:block;">${why} In Meta's WhatsApp Manager → Message templates → Create: name <b>${esc(I.templateName)}</b>, category <b>Utility</b>, language <b>English</b>, header <b>Document</b>, footer "Daily Fruit Procurement", body:
+          <pre>${esc(MORNING_WA_TEMPLATE_BODY)}</pre>
+          <div class="helptext" style="margin-top:6px;">Samples for Meta: {{1}} Monday 7 December 2026 · {{2}} 5 · {{3}} 12 · {{4}} Last night's stock count (6 Dec) is complete.</div></div>`);
+      } else setup.push(`<div class="banner info">✓ WhatsApp is set up and the "${esc(I.templateName)}" template is approved.</div>`);
+    }
+    const L = I && I.last;
+    let last = "";
+    if(L && L.date){
+      const when = L.at ? new Date(Number(L.at)).toLocaleString("en-ZA",{timeZone:"Africa/Johannesburg", day:"numeric", month:"short", hour:"2-digit", minute:"2-digit", hour12:false}) : L.date;
+      const res = (L.results||[]).map(r=> r.ok ? `${esc(r.name)} ✓` : `<span style="color:var(--critical);">${esc(r.name)} ✗ ${esc(r.error||"")}</span>`).join(" · ");
+      last = `<div class="helptext" style="margin:8px 0;"><b>Last send:</b> ${esc(when)}${L.manual ? " (by hand" + (L.by ? ", " + esc(L.by) : "") + ")" : ""} — ${L.sending ? "sending…" : (L.error ? `<span style="color:var(--critical);">${esc(L.error)}</span>` : (res || "nobody"))}</div>`;
+    }
+    const rows = S.rows.map((r,i)=> `<div class="mwrow" data-mw-row="${i}"><input type="text" data-mw="name" placeholder="Name" value="${esc(r.name)}" ${busy?"disabled":""}><input type="tel" data-mw="phone" placeholder="Cell, e.g. 082 123 4567" value="${esc(r.phone)}" ${busy?"disabled":""}><button class="btn small" data-mw-act="del" data-i="${i}" ${busy?"disabled":""} title="Remove">✕</button></div>`).join("");
+    body = `${setup.join("")}${last}
+      <div class="helptext" style="margin-bottom:8px;">Every morning at <b>04:30</b> the server sends today's Shopping List (as a PDF, quantities only — no prices) to each person below on WhatsApp, from the company number. WhatsApp doesn't allow a business to post into a group people made, so each person gets it on their own and can forward it to the group.</div>
+      <label style="display:flex;gap:8px;align-items:center;margin:10px 0;font-weight:600;"><input type="checkbox" data-mw="on" ${S.on?"checked":""} ${busy?"disabled":""}> Send every morning at 04:30</label>
+      ${rows}
+      <button class="btn small" data-mw-act="add" ${busy||S.rows.length>=10?"disabled":""}>+ Add person</button>
+      <div style="border-top:1px solid var(--line);margin:14px 0 10px;"></div>
+      <div class="mwrow"><input type="tel" data-mw="testphone" placeholder="Test to one number (e.g. yours)" value="${esc(S.testPhone)}" ${busy?"disabled":""}><button class="btn" data-mw-act="test" ${busy?"disabled":""}>${S.busy==="test"?"Sending…":"Send test"}</button></div>
+      ${S.msg ? `<div class="banner ${/^✓/.test(S.msg)?"info":"critical"}" style="margin-top:8px;">${esc(S.msg)}</div>` : ""}`;
+  }
+  const foot = S.loading ? `<button class="btn" data-mw-act="close">Close</button>` :
+    `<button class="btn" data-mw-act="preview" ${busy?"disabled":""}>${S.busy==="preview"?"Preparing…":"Preview PDF"}</button>
+     <button class="btn" data-mw-act="sendall" ${busy?"disabled":""}>${S.busy==="sendall"?"Sending…":"Send to everyone now"}</button>
+     <button class="btn primary" data-mw-act="save" ${busy?"disabled":""}>${S.busy==="save"?"Saving…":"Save"}</button>
+     <button class="btn" data-mw-act="close" ${busy?"disabled":""}>Close</button>`;
+  el.innerHTML = `<div class="spback"><div class="spbox" role="dialog" aria-label="Morning WhatsApp"><div class="sphead"><h3>📲 Morning WhatsApp</h3><div class="desc">The Shopping List to the buying team every morning at 04:30</div></div><div class="spbody">${body}</div><div class="spnote">${foot}</div></div></div>`;
+  if(!el._wired){
+    el._wired = true;
+    el.addEventListener("click", (ev)=>{
+      const t = ev.target.closest("[data-mw-act]"); if(!t || !morningWa_ || t.disabled) return;
+      const act = t.dataset.mwAct;
+      if(act==="close"){ morningWa_ = null; morningWaDraw_(); return; }
+      morningWaCollect_();
+      if(act==="add"){ morningWa_.rows.push({name:"",phone:""}); morningWaDraw_(); return; }
+      if(act==="del"){ morningWa_.rows.splice(Number(t.dataset.i), 1); if(!morningWa_.rows.length) morningWa_.rows.push({name:"",phone:""}); morningWaDraw_(); return; }
+      morningWaRun_(act);
+    });
+  }
+}
+async function morningWaRun_(act){
+  const S = morningWa_; if(!S || S.busy) return;
+  if(act==="sendall" && !confirm("Send today's Shopping List on WhatsApp to everyone on the SAVED list now?")) return;
+  if(act==="test" && !String(S.testPhone).trim()){ S.msg = "Type the number to send the test to."; morningWaDraw_(); return; }
+  S.busy = act; S.msg = ""; morningWaDraw_(); setSyncBusy(true);
+  try{
+    let body;
+    if(act==="save") body = {action:"saveMorningList", on:S.on, recipients:S.rows};
+    else if(act==="preview") body = {action:"previewMorningList"};
+    else if(act==="test") body = {action:"sendMorningListNow", phone:S.testPhone, name:"Test"};
+    else body = {action:"sendMorningListNow"};
+    const {result} = await apiPost_(body, 120000);
+    if(!result) throw new Error("No answer from the server");
+    if(act==="preview"){
+      if(!result.ok) throw new Error(result.error || "Couldn't make the PDF");
+      const bin = atob(result.pdf), bytes = new Uint8Array(bin.length);
+      for(let i=0;i<bin.length;i++) bytes[i] = bin.charCodeAt(i);
+      downloadBlob_(result.filename || "Shopping List.pdf", new Blob([bytes], {type:"application/pdf"}));
+      S.msg = "✓ Downloaded the PDF the team would get right now.";
+    } else if(act==="save"){
+      if(!result.ok) throw new Error(result.error || "Not saved");
+      S.rows = (result.recipients||[]).map(r=> ({name:r.name, phone:"+" + r.phone})); if(!S.rows.length) S.rows = [{name:"",phone:""}];
+      S.on = !!result.on;
+      if(S.info){ S.info.on = S.on; S.info.recipients = result.recipients; }
+      S.msg = "✓ Saved. " + (S.on ? "The list goes to " + result.recipients.length + " " + (result.recipients.length===1?"person":"people") + " every morning at 04:30." : "The morning message is switched off.");
+    } else {
+      const people = (result.results||[]).map(r=> r.name + (r.ok ? " ✓" : " ✗ " + (r.error||""))).join(" · ");
+      if(!result.ok) throw new Error(result.error || people || "Not sent");
+      S.msg = "✓ Sent: " + people;
+      if(act==="sendall" && S.info) S.info.last = Object.assign({}, result, {at:Date.now(), manual:true, by: currentUser ? currentUser.name : ""});
+    }
+  }catch(e){ if(morningWa_) morningWa_.msg = (e && e.message ? e.message : String(e)); }
+  setSyncBusy(false);
+  if(morningWa_){ morningWa_.busy = ""; morningWaDraw_(); }
 }
 
 // % of stock on hand vs. holding target, shared by the Quick Buy list and entry screen.
@@ -7991,7 +8124,8 @@ function wireTabEvents(){
 
   if(currentTab==="shoppinglist"){
     { const b1 = document.getElementById("slShareImages"); if(b1) b1.addEventListener("click", ()=> shoppingShare_("images", b1));
-      const b2 = document.getElementById("slSharePdf"); if(b2) b2.addEventListener("click", ()=> shoppingShare_("pdf", b2)); }
+      const b2 = document.getElementById("slSharePdf"); if(b2) b2.addEventListener("click", ()=> shoppingShare_("pdf", b2));
+      const b3 = document.getElementById("slMorningWa"); if(b3) b3.addEventListener("click", ()=> morningWaOpen_()); }
     const shoppingSearchInput = document.getElementById("shoppingSearchInput");
     if(shoppingSearchInput){
       shoppingSearchInput.addEventListener("input", (e)=>{
