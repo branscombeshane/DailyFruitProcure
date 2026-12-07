@@ -600,6 +600,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.07c  — Shopping List: Friday's holding target now keeps more weekend stock. It has to last Friday to Monday, and the safety margin used to allow only for Monday's ups and downs; it now allows for all four days (1.5x their combined spread). Checked against Sep-Dec sales: Friday's list covered the weekend on 77% of Fridays, now about 85%, close to the other days, for about 3% more stock overall. Saturday and the weekdays are unchanged. Needs the new server (same change, so the nightly archive and the 04:30 WhatsApp list match).
 //  v2026.12.07b  — Shopping List: "📲 Morning WhatsApp" (owner) — the server now sends today's Shopping List as a PDF on WhatsApp every morning at 04:30 to the people listed there (each on their own, from the company number; WhatsApp doesn't let a business post into a group). Switch it on, add names and cell numbers, preview the PDF, send a test. Needs the new procure server and an approved WhatsApp template (the box shows exactly what to create).
 //  v2026.12.07a  — Shopping List: "Share to WhatsApp" makes phone-sized pictures of the list for the WhatsApp group (on a phone it opens the share sheet — pick WhatsApp; on a computer the pictures download), and "PDF" makes the same pages as a PDF. Most urgent first: Critical items still to buy, Critical items already ordered or sorted, then Consider Buying the same way, then Overstocked (don't buy). Shows stock vs target, how much is needed and what was done today (ordered / received / unable / enough stock). Quantities only — no prices. Front end only.
 //  v2026.12.04b  — Review fixes. (1) A save that doesn't reach the server (weak signal, no answer within a minute) now stays on the screen with a red "Not saved yet" banner and is sent again automatically every 20 seconds and when the signal comes back ("Retry now" / "Discard"); the sidebar shows Synced / Syncing… / Not saved / Offline, and closing or logging out asks first. Saves run one at a time, and the background refresh can no longer put old data back over a save that finished while it loaded. (2) "Today" is South African time everywhere (it was UTC in about 10 places, a day out before 02:00). (3) Input Stock Levels follows tonight's date instead of the date the page was first opened. (4) Log stock with no order on file can't be tapped twice; ✕ is gone from received lines on Shopping List / Quick Buy and every delete asks first; "Unable to buy" / "Have enough stock" are refused once stock was received against today's order and ask before deleting open lines; Purchase Costs asks before deleting and only an owner can delete a received line; a quantity of 0 or less is refused. (5) Price Export: an old day's downloaded file leaves out items that already have a newer price in Sage; a pushed price counts as sent only when both companies hold it (so the catch-up repairs the other one); a Product Mix whose % lines don't total 100% is not priced (red banner on Price Export). (6) Users: a typed PIN is forgotten by the browser after the save, the new-user PIN is hidden, removing a user asks first. (7) Old Product GP Watch code removed. Front end only.
@@ -661,7 +662,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.07b";
+const APP_VERSION = "v2026.12.07c";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -1341,8 +1342,9 @@ function criticalPctFor(dateStr){
 // Saturday and 0.25x on Sunday) — while what is bought on Monday itself mostly arrives after midday. So on a Friday or Saturday the stock
 // has to be enough to get through to Monday's delivery, which the flat holding target (a 30-day average x cover) does not know about.
 // On those two days the holding target becomes the larger of the normal target and the expected demand for each day from the list day
-// through Monday (that weekday's own average over its last 6 occurrences) plus one standard deviation of Monday's sales. Capped by the
-// product's shelf-life ceiling like any target. Mirrored in Code.gs (weekendCoverDays_ / shoppingListComputed_) — keep in step.
+// through Monday (that weekday's own average over its last 6 occurrences) plus a safety margin (Friday: 1.5x the combined spread of the four
+// days; Saturday: one standard deviation of Monday's sales). Capped by the product's shelf-life ceiling like any target. Mirrored in the
+// server (dailyfruit-ops procure/shopping.ts weekendCoverDays / shoppingListComputed, used by the nightly archive and the 04:30 list) — keep in step.
 function weekendCoverDays_(dateStr){
   const wd = new Date(String(dateStr).slice(0,10)+"T00:00:00Z").getUTCDay(); // 0 Sun .. 5 Fri, 6 Sat
   return wd===5 ? [5,6,0,1] : (wd===6 ? [6,0,1] : null);
@@ -1363,8 +1365,18 @@ function weekendNeedFor_(wmap, baseProduct, days){
   const p = wmap[baseProduct]; if(!p) return null;
   let need = 0, any = false;
   days.forEach(d=>{ const v = p[d]; if(v && v.length){ need += v.reduce((a,b)=>a+b,0)/v.length; any = true; } });
-  const mon = p[1];
-  if(mon && mon.length>1){ const mean = mon.reduce((a,b)=>a+b,0)/mon.length; need += Math.sqrt(mon.reduce((a,v)=> a+Math.pow(v-mean,2),0)/(mon.length-1)); }
+  const sd = v=>{ const mean = v.reduce((a,b)=>a+b,0)/v.length; return Math.sqrt(v.reduce((a,x)=> a+Math.pow(x-mean,2),0)/(v.length-1)); };
+  if(days[0]===5){
+    // Friday (owner, 7 Dec 2026): the stock has to last four days (Fri-Mon), so the safety margin covers the swings of all four days,
+    // 1.5 x their combined spread. With only Monday's spread, Friday's target covered the weekend on 77% of Fridays (backtest of
+    // Sep-Dec 2026 sales); this takes it to about 85%, close to the other days, for about 3% more stock overall. Saturday is unchanged.
+    let v = 0;
+    days.forEach(d=>{ const x = p[d]; if(x && x.length>1) v += Math.pow(sd(x),2); });
+    need += 1.5*Math.sqrt(v);
+  } else {
+    const mon = p[1];
+    if(mon && mon.length>1) need += sd(mon);
+  }
   return any ? need : null;
 }
 // what is already coming in today for a product: received quantity where booked in, otherwise the ordered quantity, nothing for a line marked not received
