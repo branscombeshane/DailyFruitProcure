@@ -600,6 +600,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.08b  — Shopping List share picture: items still to buy no longer say "NOT BOUGHT YET" (the section heading already says it). Items already ordered / received / with enough stock still show that. Same on the server for the 04:30 WhatsApp PDF.
 //  v2026.12.08a  — Shopping List share picture: units now show as KG / BOX / PACK instead of the whole Sage item ("Need 46 KG" rather than "Need 46 BSKG - Baby Spinach - KG"), so product names are no longer cut off. Same change on the server for the 04:30 WhatsApp PDF.
 //  v2026.12.07c  — Shopping List: Friday's holding target now keeps more weekend stock. It has to last Friday to Monday, and the safety margin used to allow only for Monday's ups and downs; it now allows for all four days (1.5x their combined spread). Checked against Sep-Dec sales: Friday's list covered the weekend on 77% of Fridays, now about 85%, close to the other days, for about 3% more stock overall. Saturday and the weekdays are unchanged. Needs the new server (same change, so the nightly archive and the 04:30 WhatsApp list match).
 //  v2026.12.07b  — Shopping List: "📲 Morning WhatsApp" (owner) — the server now sends today's Shopping List as a PDF on WhatsApp every morning at 04:30 to the people listed there (each on their own, from the company number; WhatsApp doesn't let a business post into a group). Switch it on, add names and cell numbers, preview the PDF, send a test. Needs the new procure server and an approved WhatsApp template (the box shows exactly what to create).
@@ -663,7 +664,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.08a";
+const APP_VERSION = "v2026.12.08b";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -4092,7 +4093,8 @@ function shoppingShareState_(r, today){
   const issue = unableEntryForDate(r.baseProduct, today);
   if(issue && issue.reason===SUFFICIENT_STOCK_REASON) return {done:true, kind:"info", text:"Enough stock till tomorrow"};
   if(issue) return {done:true, kind:"info", text:"✗ Unable to buy: " + (issue.reason||"")};
-  return {done:false, kind:"todo", text:"NOT BOUGHT YET"};
+  // nothing said for an item still to buy: its section already says so (owner, 8 Dec 2026: "Not bought yet" is not necessary)
+  return {done:false, kind:"todo", text:""};
 }
 function shoppingShareModel_(){
   const today = todaySA();
