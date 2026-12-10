@@ -600,6 +600,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.10b  — Price Export > Download record says WHY a day is flagged instead of only "changed since download". An item that never reached one company's Sage is named with that company, e.g. "Pineapple and Carrot Salad - KG not in Veg yet (no price in Sage)" (the reason shows once Sage has been read on the page, by Push or Check Sage). Real cost changes show as "2 costs changed since download". Hover a flagged day to see every item, or click it to open that day; its banner lists the items and what to do (e.g. type the price into Sage once, then push again). Found 10 Dec: Veg's Sage had no price for that salad, so every push skipped it and 3-9 Dec all showed "changed since download" although nothing had changed.
 //  v2026.12.10a  — Stock booked in at Receiving with "Log stock with no order on file" now has to be approved by a buyer. Such lines are labelled "No order – awaiting approval" wherever a purchase shows (Shopping List, Quick Buy, Archive, Purchase Costs). Purchase Costs has a "No order – awaiting approval" tile (click to see only those, click again to clear) with an Approve button per line and "Approve all shown". When the owner or procurement books one in themselves it is approved at once. The server also stops Receiving-only staff from logging or changing orders: they can only book in new stock with no order on file. Needs the new server.
 //  v2026.12.08b  — Shopping List share picture: items still to buy no longer say "NOT BOUGHT YET" (the section heading already says it). Items already ordered / received / with enough stock still show that. Same on the server for the 04:30 WhatsApp PDF.
 //  v2026.12.08a  — Shopping List share picture: units now show as KG / BOX / PACK instead of the whole Sage item ("Need 46 KG" rather than "Need 46 BSKG - Baby Spinach - KG"), so product names are no longer cut off. Same change on the server for the 04:30 WhatsApp PDF.
@@ -665,7 +666,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.10a";
+const APP_VERSION = "v2026.12.10b";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -6805,7 +6806,8 @@ function priceExportStatus_(date, suggestionRows){
   const changedRows = all.length ? moved.filter(r=>{ const q = sentQuote[r.item]; return (!q || Math.abs((Number(q.cost)||0)-(r.cost||0))>=0.005) && !(lastQuoteDate[r.item] > date); }) : [];
   const changedItems = changedRows.map(r=>r.item);
   // What Sage was sent vs what the app would send now, so "changed since download" can be traced to the exact item and figure.
-  const changedDetail = changedRows.map(r=>{ const q = sentQuote[r.item]; return {item:r.item, oldPrice:q?Number(q.price):null, newPrice:r.price, oldCost:q?(Number(q.cost)||0):null, newCost:r.cost}; });
+  // part = which file part the line sits in now, so the Download record can name the company whose part didn't take it (Dec 2026).
+  const changedDetail = changedRows.map(r=>{ const q = sentQuote[r.item]; return {item:r.item, itemCode:r.itemCode||"", part:Math.floor(moved.indexOf(r)/SAGE_MAX_IMPORT_LINES), oldPrice:q?Number(q.price):null, newPrice:r.price, oldCost:q?(Number(q.cost)||0):null, newCost:r.cost}; });
   // Lines that WERE sent that day but would no longer be in the file at all (cost removed/unconfirmed since, item no longer priceable).
   if(all.length){ const nowSet = new Set(moved.map(r=>r.item)); Object.keys(sentQuote).forEach(it=>{ if(!nowSet.has(it)){ const q = sentQuote[it]; changedDetail.push({item:it, removed:true, oldPrice:Number(q.price), newPrice:null, oldCost:(Number(q.cost)||0), newCost:null}); } }); }
   // Every Sage company needs its own price file. Downloads logged before the company was recorded (no company) count for both.
@@ -6858,6 +6860,74 @@ function priceExportStatus_(date, suggestionRows){
     return sageVerifiedFor_(date, c.key) ? Object.assign({}, c, {verified:true}) : Object.assign({}, c, {complete:false, unverified:true});
   });
   return {date, total:n, parts, got:companies.reduce((a,c)=>a+c.got,0), complete:companies.every(c=>c.complete), companies, changedItems: companies.some(c=>c.stale) ? changedItems : [], changedDetail: companies.some(c=>c.stale) ? changedDetail : [], priceDrift: Array.from(priceDrift)};
+}
+// WHY a day is flagged (Shane, 10 Dec 2026). "Changed since download" hid for a week that ONE item (Pineapple and Carrot Salad) had
+// never reached Daily Fruit – Veg: Veg's Sage held no price for it, so every push skipped it there and the item was never recorded as
+// sent — which flagged 3–9 Dec while nothing had actually changed. So a flagged line is now one of two kinds:
+//  * stuck — never recorded as sent for that day: named with the company whose file part didn't take it and, when Sage has been read
+//    on this page (Push / Check Sage), why (not in Sage, inactive, no price);
+//  * changed — sent, but the cost it would carry now differs (a price correction or late-priced delivery after the download).
+const SAGE_CO_SHORT_ = {dfv:"Veg", pyroca:"Pyroca"};
+function sageCoShort_(k){ return SAGE_CO_SHORT_[k] || (SAGE_COMPANIES[k] ? SAGE_COMPANIES[k].name : k); }
+function itemShortName_(item){ return String(item||"").replace(/^\S+ - /, ""); }
+function sageStuckReason_(co, code){
+  const live = sageLiveByCo[co]; if(!live || !live.byCode || !code) return "";
+  const v = live.byCode[code];
+  if(!v) return "not in Sage";
+  if(v.__active===false) return "inactive in Sage";
+  if(v.__defEx==="" || v.__defEx===undefined || !(Number(v.__defEx)>0)) return "no price in Sage";
+  return "";
+}
+function priceExportStaleWhy_(st){
+  const stuck = [], changed = [];
+  ((st && st.changedDetail) || []).forEach(d=>{
+    if(d.removed || d.oldPrice!==null){ changed.push(d); return; }
+    // the company whose part never went out is the one that didn't take it; a part sent with older figures still holds a price
+    const at = (c, states)=> c.partStates && c.partStates[d.part] && states.indexOf(c.partStates[d.part].state)!==-1;
+    let cos = (st.companies||[]).filter(c=> at(c, ["missing"]));
+    if(!cos.length) cos = (st.companies||[]).filter(c=> at(c, ["outdated"]));
+    if(!cos.length) cos = (st.companies||[]).filter(c=> c.stale);
+    const why = {}; cos.forEach(c=>{ const r = sageStuckReason_(c.key, d.itemCode); if(r) why[c.key] = r; });
+    stuck.push(Object.assign({}, d, {cos: cos.map(c=> c.key), why}));
+  });
+  return {stuck, changed};
+}
+function stuckWhere_(d){ return d.cos.map(k=> sageCoShort_(k) + (d.why[k] ? " — "+d.why[k] : "")).join(", ") || "Sage"; }
+function changedLine_(d){
+  if(d.removed) return "no longer in the file — was "+money(d.oldPrice);
+  return [(Math.abs(d.oldPrice-d.newPrice)>=0.005 ? "price "+money(d.oldPrice)+" → "+money(d.newPrice) : ""), (d.oldCost!==null && Math.abs(d.oldCost-(d.newCost||0))>=0.005 ? "cost "+money(d.oldCost)+" → "+money(d.newCost||0) : "")].filter(Boolean).join(", ");
+}
+// Short text for the Download record chip, e.g. "Pineapple and Carrot Salad - KG not in Veg yet (no price in Sage)" / "2 costs changed since download".
+function priceExportStaleChip_(st){
+  const w = priceExportStaleWhy_(st), bits = [];
+  if(w.stuck.length){
+    const cos = Array.from(new Set([].concat(...w.stuck.map(d=> d.cos)))).map(sageCoShort_);
+    const one = w.stuck.length===1 ? w.stuck[0] : null;
+    const why = one ? Array.from(new Set(Object.values(one.why))) : [];
+    bits.push((one ? itemShortName_(one.item) : w.stuck.length+" items")+" not in "+(cos.length ? cos.join(" + ") : "Sage")+" yet"+(why.length===1 ? " ("+why[0]+")" : ""));
+  }
+  if(w.changed.length) bits.push(w.changed.length+" cost"+(w.changed.length===1?"":"s")+" changed since download");
+  return bits.length ? bits.join(" · ") : "changed since download";
+}
+// Hover text for that chip: every flagged line.
+function priceExportStaleTip_(st){
+  const w = priceExportStaleWhy_(st);
+  return w.stuck.map(d=> itemShortName_(d.item)+": never recorded as sent ("+stuckWhere_(d)+")")
+    .concat(w.changed.map(d=> itemShortName_(d.item)+": "+changedLine_(d))).join("\n") || "Click to open this day";
+}
+// The banner above the export table for the chosen day.
+function priceExportStaleBanner_(st, date){
+  const stale = st.companies.filter(c=> c.stale); if(!stale.length) return "";
+  const w = priceExportStaleWhy_(st), out = [];
+  if(w.stuck.length){
+    const known = w.stuck.some(d=> Object.keys(d.why).length);
+    const noPrice = w.stuck.some(d=> Object.values(d.why).some(r=> r==="no price in Sage"));
+    out.push(`<div class="banner warn">⚠ ${w.stuck.length} item${w.stuck.length===1?"":"s"} for ${esc(date)} never reached Sage: ${w.stuck.slice(0,25).map(d=> `<b>${esc(itemShortName_(d.item))}</b> (${esc(stuckWhere_(d))}; ${money(d.newPrice)} to send)`).join("; ")}${w.stuck.length>25?" and "+(w.stuck.length-25)+" more":""}. Nothing changed after the push or download — ${w.stuck.length===1?"this item was":"these items were"} skipped, so ${w.stuck.length===1?"it is":"they are"} offered again every day until ${w.stuck.length===1?"it gets":"they get"} through. ${noPrice ? "A push can't change an item that has no price at all in Sage (it can't work out the VAT): type the price into that item in Sage once, then push this day again. " : ""}${known ? "" : "Open Push to see why each one was skipped there (e.g. no price in Sage, blocked), fix it, then push this day again. "}Once a later day's price gets through, the earlier days clear on their own.</div>`);
+  }
+  if(w.changed.length || !w.stuck.length){
+    out.push(`<div class="banner warn">⚠ Prices or costs for ${esc(date)} changed after they were downloaded (${esc(stale.map(c=> c.name + (c.parts>1 && c.partStates ? " — " + c.partStates.map((ps,ix)=> ps.state==="current" ? "" : "part "+(ix+1)).filter(Boolean).join(" and ") : "")).join("; "))}). Sage still has the old figures${w.changed.length ? " for: "+w.changed.slice(0,25).map(d=> esc(itemShortName_(d.item))+" ("+esc(changedLine_(d))+")").join("; ")+(w.changed.length>25?" and "+(w.changed.length-25)+" more":"") : " — no individual item's price or cost differs from what was recorded as sent, so this is a flag from the way the file splits into parts (a line added or removed shifts which part it falls in) or from a download made before the app recorded exact figures. Re-downloading clears it"}. Push or download this day again for ${stale.length>1?"each company":esc(stale[0].name)} — sending the same day twice is safe.</div>`);
+  }
+  return out.join("");
 }
 // ---- Pack conversion on Confirm Prices (Oct 2026) ----
 // Receiving counts what physically arrived (e.g. 10 boxes of 8kg) but the Base Product may be a different size (a 6kg box).
@@ -7412,8 +7482,10 @@ function renderSellingPrices(){
     const label = new Date(d+"T00:00:00Z").toUTCString().slice(0,11).replace(",","");
     const hadPurchases = DATA.purchaseCosts.some(p=> p.baseProduct && isReceived(p) && p.receivedDate===d && !isNotReceived(p));
     if(got.length){
-      if(hadPurchases && priceExportStatus_(d, rows).companies.some(c=>c.stale)) return chip("⚠ " + label + " · changed since download", "warn");
-      if(hadPurchases && sageVerifyNeeded_(d) && priceExportStatus_(d, rows).companies.some(c=>c.unverified)) return chip("⚠ " + label + " · not checked in Sage", "warn");
+      const st = hadPurchases ? priceExportStatus_(d, rows) : null;
+      // a flagged day says what is wrong (an item stuck in one company, or costs that changed) and opens that day when clicked
+      if(st && st.companies.some(c=>c.stale)) return `<span class="chip warn" data-dlday="${esc(d)}" style="cursor:pointer;" title="${esc(priceExportStaleTip_(st))}">${esc("⚠ " + label + " · " + priceExportStaleChip_(st))}</span>`;
+      if(st && sageVerifyNeeded_(d) && st.companies.some(c=>c.unverified)) return `<span class="chip warn" data-dlday="${esc(d)}" style="cursor:pointer;" title="Click to open this day">${esc("⚠ " + label + " · not checked in Sage")}</span>`;
       return chip("✓ " + label + " · " + got.map(g=>g.downloadedBy||"?").filter((v,ix,a)=>a.indexOf(v)===ix).join("/"), "good");
     }
     if(!hadPurchases) return chip("– " + label, "neutral");
@@ -7506,7 +7578,7 @@ function renderSellingPrices(){
     </div>
     ${tooEarly ? `<div class="banner critical">🔒 The price export for ${esc(exportDate||"this date")} can only be downloaded from the next calendar day, so every delivery has the chance to be received and priced first. Pick an earlier purchase date.</div>` : ""}
     ${(!tooEarly && unpricedLines.length) ? `<div class="banner critical"><span>🔒 ${unpricedLines.length} received line${unpricedLines.length===1?"":"s"} for ${esc(exportDate)} still need${unpricedLines.length===1?"s":""} a confirmed price (${unpricedLines.slice(0,6).map(p=>esc(p.baseProduct)).filter((v,ix,a)=>a.indexOf(v)===ix).join(", ")}${unpricedLines.length>6?"…":""}). The download unlocks once every received delivery for this date is priced.</span><button class="btn small" data-goto-tab="confirmprices">Go to Confirm Prices →</button></div>` : ""}
-    ${(()=>{ if(tooEarly) return ""; const st = priceExportStatus_(exportDate, rows); const stale = st.companies.filter(c=>c.stale); if(!stale.length) return ""; return `<div class="banner warn">⚠ Prices or costs for ${esc(exportDate)} changed after they were downloaded (${esc(stale.map(c=> c.name + (c.parts>1 && c.partStates ? " — " + c.partStates.map((ps,ix)=> ps.state==="current" ? "" : "part "+(ix+1)).filter(Boolean).join(" and ") : "")).join("; "))}). Sage still has the old figures${st.changedDetail.length ? " for: "+st.changedDetail.slice(0,25).map(d=> esc(d.item)+" ("+(d.removed ? "no longer in the file — was "+money(d.oldPrice) : [(d.oldPrice===null ? "not sent" : (Math.abs(d.oldPrice-d.newPrice)>=0.005 ? "price "+money(d.oldPrice)+" → "+money(d.newPrice) : "")), (d.oldCost!==null && Math.abs(d.oldCost-(d.newCost||0))>=0.005 ? "cost "+money(d.oldCost)+" → "+money(d.newCost||0) : "")].filter(Boolean).join(", "))+")").join("; ")+(st.changedDetail.length>25?" and "+(st.changedDetail.length-25)+" more":"") : " — no individual item's price or cost differs from what was recorded as sent, so this is a flag from the way the file splits into parts (a line added or removed shifts which part it falls in) or from a download made before the app recorded exact figures. Re-downloading clears it"}. Download the price and cost files again for ${stale.length>1?"each company":esc(stale[0].name)} and import them — importing the same day twice is safe.</div>`; })()}
+    ${tooEarly ? "" : priceExportStaleBanner_(priceExportStatus_(exportDate, rows), exportDate)}
     ${(()=>{ if(tooEarly) return ""; const st = priceExportStatus_(exportDate, rows); const stale = st.companies.some(c=>c.stale); if(stale || !st.priceDrift || !st.priceDrift.length) return ""; return `<div class="helptext" style="margin:6px 0 10px;">ℹ ${st.priceDrift.length} price${st.priceDrift.length===1?"":"s"} in ${esc(exportDate)}'s file would come out differently today (a margin, minimum price, wastage buffer or good-deal change since it was downloaded). The costs sent are unchanged, so it is <b>not</b> flagged as outdated.</div>`; })()}
     ${(()=>{ const off = Array.from(new Set((DATA.recipes||[]).map(r=> r.compositeItem).filter(Boolean))).map(m=> ({m, t:mixPercentOff_(m)})).filter(x=> x.t!==null);
       if(!off.length) return "";
@@ -9444,6 +9516,8 @@ function wireTabEvents(){
     });
     const sellingDateInput = document.getElementById("sellingCsvDate");
     if(sellingDateInput) sellingDateInput.addEventListener("change", (e)=>{ sellingCsvDate = e.target.value; render(); });
+    // Download record: a flagged day's chip opens that day (its banner then lists every item and what to do)
+    document.querySelectorAll("[data-dlday]").forEach(el=> el.addEventListener("click", ()=>{ sellingCsvDate = el.dataset.dlday; render(); const inp = document.getElementById("sellingCsvDate"); if(inp) inp.scrollIntoView({behavior:"smooth", block:"center"}); }));
     const saveBuffersBtn = document.getElementById("saveSageBuffers");
     if(saveBuffersBtn) saveBuffersBtn.addEventListener("click", ()=>{
       document.querySelectorAll("[data-sagebuffer-input]").forEach(inp=>{
