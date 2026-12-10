@@ -600,6 +600,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.10c  — Push prices to Sage: when Sage already holds every price (nothing to change), the grey Push button is replaced by "Nothing to change — record as sent". It sends nothing to Sage; it just records the day's prices as sent, so the day stops being flagged. Needed on 10 Dec: the salad's price had been typed into Veg's Sage by hand, so 9 Dec could never be recorded.
 //  v2026.12.10b  — Price Export > Download record says WHY a day is flagged instead of only "changed since download". An item that never reached one company's Sage is named with that company, e.g. "Pineapple and Carrot Salad - KG not in Veg yet (no price in Sage)" (the reason shows once Sage has been read on the page, by Push or Check Sage). Real cost changes show as "2 costs changed since download". Hover a flagged day to see every item, or click it to open that day; its banner lists the items and what to do (e.g. type the price into Sage once, then push again). Found 10 Dec: Veg's Sage had no price for that salad, so every push skipped it and 3-9 Dec all showed "changed since download" although nothing had changed.
 //  v2026.12.10a  — Stock booked in at Receiving with "Log stock with no order on file" now has to be approved by a buyer. Such lines are labelled "No order – awaiting approval" wherever a purchase shows (Shopping List, Quick Buy, Archive, Purchase Costs). Purchase Costs has a "No order – awaiting approval" tile (click to see only those, click again to clear) with an Approve button per line and "Approve all shown". When the owner or procurement books one in themselves it is approved at once. The server also stops Receiving-only staff from logging or changing orders: they can only book in new stock with no order on file. Needs the new server.
 //  v2026.12.08b  — Shopping List share picture: items still to buy no longer say "NOT BOUGHT YET" (the section heading already says it). Items already ordered / received / with enough stock still show that. Same on the server for the 04:30 WhatsApp PDF.
@@ -666,7 +667,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.10b";
+const APP_VERSION = "v2026.12.10c";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -6415,6 +6416,18 @@ function sagePushTodo_(S, C){
   });
   return out;
 }
+// Record the day as sent when Sage already holds every price (no push needed). Same rules as after a push: only items correct in every
+// company count, and only file parts whose every item is correct are marked as exported. Saves through the queue (sync pill shows).
+function sagePushRecordOnly_(){
+  const S = sagePush; if(!S || !sagePushReady_(S)) return;
+  setSyncBusy(true);
+  try{
+    S.phase = "done"; S.msg = "";
+    sagePushRecord_(S);
+    S.cos.forEach(C=>{ C.filter = S.rows.some((r,i)=> sagePushGroup_(C,i)==="problem") ? "problem" : "same"; });
+  }finally{ setSyncBusy(false); }
+  sagePushDraw_(); render();
+}
 function sagePushReady_(S){ return S.phase==="preview" && S.cos.every(C=> C.phase==="preview" && C.preview); }
 async function sagePushRun_(){
   const S = sagePush; if(!S || !sagePushReady_(S)){ toast("Both companies must be read from Sage before pushing — see the tab that shows an error"); return; }
@@ -6595,7 +6608,12 @@ function sagePushDraw_(){
   }
   const todoTotal = S.phase==="preview" ? S.cos.reduce((a,c)=> a + sagePushTodo_(S,c).length, 0) : 0;
   const canRun = sagePushReady_(S) && S.cos.every(c=> c.preview && c.preview.enabled) && todoTotal>0;
-  const foot = S.phase==="preview" ? `<button class="btn primary" data-sp="run" ${canRun?"":"disabled"}>Push ${S.cos.map(c=> sagePushTodo_(S,c).length).join(" + ")} price${todoTotal===1?"":"s"} to both companies</button><button class="btn" data-sp="close">Cancel</button>`
+  // Everything already correct in Sage (Shane, 10 Dec 2026: the salad's price was typed into Veg's Sage by hand, so the push had nothing
+  // to change and its button stayed grey — the day could never be recorded as sent and stayed flagged). Recording changes nothing in Sage.
+  const canRecord = sagePushReady_(S) && todoTotal===0;
+  const foot = S.phase==="preview" ? (canRecord
+      ? `<button class="btn primary" data-sp="record" title="Sage already holds these prices — nothing is sent to Sage; the app just notes them as sent for this day">Nothing to change — record as sent</button><button class="btn" data-sp="close">Cancel</button>`
+      : `<button class="btn primary" data-sp="run" ${canRun?"":"disabled"}>Push ${S.cos.map(c=> sagePushTodo_(S,c).length).join(" + ")} price${todoTotal===1?"":"s"} to both companies</button><button class="btn" data-sp="close">Cancel</button>`)
     : (running || S.phase==="loading") ? (S.phase==="loading" ? `<button class="btn" data-sp="close">Cancel</button>` : "") : `<button class="btn ${S.phase==="done"?"primary":""}" data-sp="close">Close</button>`;
   el.innerHTML = `<div class="spback"><div class="spbox" role="dialog" aria-label="Push prices to Sage"><div class="sphead"><div><h3>Push prices to Sage — ${esc(names)}</h3><div class="desc">Selling prices for items received on ${esc(S.date)} · ${S.rows.length} item${S.rows.length===1?"":"s"} · both companies in one push</div></div></div>${inner}<div class="spnote">${foot}</div></div></div>`;
   if(!el._wired){
@@ -6607,6 +6625,7 @@ function sagePushDraw_(){
       const a = t.dataset.sp;
       if(a==="close") sagePushClose_();
       else if(a==="run") sagePushRun_();
+      else if(a==="record") sagePushRecordOnly_();
       else if(a==="stop"){ sagePush.stop = true; sagePushDraw_(); }
       else if(a==="risky"){ sagePush.risky = t.checked; sagePushDraw_(); }
     });
