@@ -600,6 +600,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.10a  — Stock booked in at Receiving with "Log stock with no order on file" now has to be approved by a buyer. Such lines are labelled "No order – awaiting approval" wherever a purchase shows (Shopping List, Quick Buy, Archive, Purchase Costs). Purchase Costs has a "No order – awaiting approval" tile (click to see only those, click again to clear) with an Approve button per line and "Approve all shown". When the owner or procurement books one in themselves it is approved at once. The server also stops Receiving-only staff from logging or changing orders: they can only book in new stock with no order on file. Needs the new server.
 //  v2026.12.08b  — Shopping List share picture: items still to buy no longer say "NOT BOUGHT YET" (the section heading already says it). Items already ordered / received / with enough stock still show that. Same on the server for the 04:30 WhatsApp PDF.
 //  v2026.12.08a  — Shopping List share picture: units now show as KG / BOX / PACK instead of the whole Sage item ("Need 46 KG" rather than "Need 46 BSKG - Baby Spinach - KG"), so product names are no longer cut off. Same change on the server for the 04:30 WhatsApp PDF.
 //  v2026.12.07c  — Shopping List: Friday's holding target now keeps more weekend stock. It has to last Friday to Monday, and the safety margin used to allow only for Monday's ups and downs; it now allows for all four days (1.5x their combined spread). Checked against Sep-Dec sales: Friday's list covered the weekend on 77% of Fridays, now about 85%, close to the other days, for about 3% more stock overall. Saturday and the weekdays are unchanged. Needs the new server (same change, so the nightly archive and the 04:30 WhatsApp list match).
@@ -664,12 +665,14 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.08b";
+const APP_VERSION = "v2026.12.10a";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
 // often than it's audited in bulk, so opening the tab should land on today's entries, not the full history.
 let purchaseDateFilter = todaySA();
+let purchaseApprovalFilter = false; // Purchase Costs: the "No order – awaiting approval" tile, ANDed with the date filter (Dec 2026)
+let purchaseApproveBusy_ = false;   // one approval request at a time
 let priceHistorySelectedProduct = null; // which base product's chart is showing on the Price History page
 // which of the three alert-type stat tiles at the top of Price History is active: "" (Alerts, all of
 // them), "up" (Big increases only), or "down" (Big drops only) — filters the Recent alerts table below.
@@ -3198,6 +3201,17 @@ function lastLoginInfo_(s){
   return {text:String(s).slice(0,16), days, rel: days<=0 ? "today" : days===1 ? "yesterday" : days+" days ago"};
 }
 let usersLoginsFetchedAt = 0;
+// Approve stock booked in with no order on file (Purchase Costs). The line is marked on screen only once the server accepted it.
+function approveNoOrder_(ids, btn){
+  if(purchaseApproveBusy_ || !ids.length) return;
+  purchaseApproveBusy_ = true;
+  if(btn){ btn.disabled = true; btn.textContent = "Approving…"; }
+  persistPurchaseAction({action:"approveNoOrderLines", ids}, ids.length===1 ? "Approved" : "Approved " + ids.length + " lines", (r)=>{
+    const who = currentUser ? currentUser.name : "";
+    DATA.purchaseCosts.forEach(p=>{ if(ids.includes(p.id) && awaitingApproval_(p)){ p.approvedBy = who; p.approvedDate = todaySA(); } });
+    if(r && r.approved!==undefined && r.approved < ids.length) toast("Approved " + r.approved + " — the rest were already approved");
+  }).finally(()=>{ purchaseApproveBusy_ = false; render(); });
+}
 function persistPurchaseAction(payload, successMsg, onSuccess, opts){
   return runSave_(()=> purchaseActionNow_(payload, successMsg, onSuccess, opts||{})).then(r=> r==="ok");
 }
@@ -3785,6 +3799,14 @@ function shoppingStatusChip(status){
 // styled as complete. opts.showWho (Archive only — the day-to-day views are busy enough already, and
 // "who" is right there in Purchase Costs/Receiving for them) appends who logged the order and, once
 // received, who confirmed it — Shane's ask, so a past day's record shows both without another tab.
+// Stock booked in at Receiving with no order on file (owner, 10 Dec 2026): the server marks the line noOrder and a buyer (owner or
+// procurement, Purchase Costs page) approves it. A buyer's own such line is approved at once. Only the server sets these fields.
+function awaitingApproval_(p){ return !!p && p.noOrder==="yes" && !p.approvedBy; }
+function canBuy_(){ return isOwner() || (!!currentUser && (userCanAccessTab(currentUser, "shoppinglist") || userCanAccessTab(currentUser, "quickbuy"))); }
+function noOrderChip_(p){
+  if(!p || p.noOrder!=="yes") return "";
+  return awaitingApproval_(p) ? chip("No order – awaiting approval", "warn") : chip("No order – approved by " + esc(p.approvedBy), "neutral");
+}
 function purchaseLineChip(e, opts){
   opts = opts || {};
   if(isNotReceived(e)) return chip("✕ Not received" + (e.notReceivedReason ? ": " + e.notReceivedReason : ""), "critical");
@@ -3805,7 +3827,8 @@ function purchaseLineChip(e, opts){
   // Surfaces everywhere a purchase line shows up (Shopping List, Quick Buy, Receiving, Purchase Costs) —
   // one place to flag it rather than teaching every table about it separately. See OVER_SUGGESTED_BUY_MULTIPLIER.
   const overFlag = e.overBuyReason ? " " + chip(`⚠ ${fmtNum(e.qty,0)} vs. ${fmtNum(e.overBuySuggested,0)} suggested: ${e.overBuyReason}`, "critical") : "";
-  return line + overFlag;
+  const noOrder = noOrderChip_(e);
+  return line + overFlag + (noOrder ? " " + noOrder : "");
 }
 function csvParseLine(line){
   const out=[]; let cur=""; let inQ=false;
@@ -6013,8 +6036,13 @@ function renderPurchase(){
     distinctDates.map(d=>`<option value="${esc(d)}" ${d===purchaseDateFilter?"selected":""}>${esc(d)}</option>`).join("");
 
   const groupDates = purchaseDateFilter ? distinctDates.filter(d=>d===purchaseDateFilter) : distinctDates;
+  // Tile: every no-order line still waiting for a buyer's approval (all dates); clicked, it ANDs with the date filter.
+  const awaitingAll = DATA.purchaseCosts.filter(awaitingApproval_);
+  const shownAwaiting = awaitingAll.filter(p=> !purchaseDateFilter || (p.date||"(no date)")===purchaseDateFilter);
+  const approvalTile = `<div class="cardrow"><div class="stat clickable${purchaseApprovalFilter?" active":""}" data-pc-stat="approval" style="max-width:340px;" title="${purchaseApprovalFilter ? "Show every line again (click again to clear)" : "Show only stock booked in at Receiving with no order on file, still waiting for a buyer to approve it"}"><div class="label">No order – awaiting approval</div><div class="value" style="color:${awaitingAll.length ? "var(--warn)" : "var(--muted)"}">${awaitingAll.length}</div></div></div>`;
+  const approveAllBtn = (purchaseApprovalFilter && shownAwaiting.length) ? `<button class="btn" id="approveAllNoOrderBtn">Approve all shown (${shownAwaiting.length})</button>` : "";
   const groupsHtml = groupDates.map(dateKey=>{
-    const group = entries.filter(e=>e.dateKey===dateKey);
+    const group = entries.filter(e=>e.dateKey===dateKey && (!purchaseApprovalFilter || awaitingApproval_(e.p)));
     if(!group.length) return ""; // today (or whichever date is filtered) with nothing logged yet — see the empty-state message below instead
     const groupRows = group.map(({p,i,found,count})=>{
       // Once Receiving has confirmed a line, ITS numbers are the real, final ones (Receiving's own copy
@@ -6037,7 +6065,8 @@ function renderPurchase(){
       // UNDER the name anyway, just unpredictably (sometimes crowding the name half off to one side
       // first). Shane's "fix the layout" ask: always stack it on its own line below the name, so the
       // product name is never in doubt and every row keeps the same shape whether it has a tag or not.
-      const statusTag = notReceived ? chip("Not received" + (p.notReceivedReason?": "+p.notReceivedReason:""), "critical") : (!received ? chip("Ordered","neutral") : "");
+      const statusTag = (notReceived ? chip("Not received" + (p.notReceivedReason?": "+p.notReceivedReason:""), "critical") : (!received ? chip("Ordered","neutral") : ""))
+        + (p.noOrder==="yes" ? (notReceived || !received ? " " : "") + noOrderChip_(p) : "");
       // See OVER_SUGGESTED_BUY_MULTIPLIER — this table builds its own row markup rather than going through
       // purchaseLineChip, so it needs its own copy of the same flag.
       const overBuyTag = p.overBuyReason ? chip(`⚠ ${fmtNum(p.qty,0)} vs. ${fmtNum(p.overBuySuggested,0)} suggested: ${p.overBuyReason}`, "critical") : "";
@@ -6052,7 +6081,7 @@ function renderPurchase(){
         <td class="num">${count}</td>
         <td class="helptext">${esc(p.loggedBy||"—")}${p.loggedTime ? " " + esc(fmtTime(p.loggedTime)) : ""}</td>
         <td class="helptext">${esc(notReceived ? (p.notReceivedBy||"—") : (p.receivedBy||"—"))}${(!notReceived && p.receivedTime) ? " " + esc(fmtTime(p.receivedTime)) : ""}</td>
-        <td><button class="delbtn" data-del-purchase="${i}" title="Remove row">✕</button></td>
+        <td style="white-space:nowrap;">${awaitingApproval_(p) ? `<button class="btn small" data-approve-noorder="${esc(p.id)}" title="Checked: this stock really arrived as booked in">Approve</button> ` : ""}<button class="delbtn" data-del-purchase="${i}" title="Remove row">✕</button></td>
       </tr>`;
     }).join("");
     return `
@@ -6080,16 +6109,20 @@ function renderPurchase(){
       <div><h2>Purchase Costs</h2><p>Every purchase logged through Receiving, Quick Buy, or the Shopping List lands here automatically — this page is for reviewing those figures and removing a line only if it was logged by mistake.</p></div>
     </div>
     ${blankBanner}
+    ${approvalTile}
     <div class="card">
       <div class="cardhead">
         <div><h3>Current entries</h3><div class="desc">Multiple lines for the same product on the same day (different suppliers) are expected — remove a line only if it was a mistake. Qty/Cost/Total show the confirmed Receiving figures once a line's been received (including any correction made there) — the "Ordered" tag marks a line still awaiting confirmation, still showing what it was ordered at.</div></div>
-        <div class="field" style="min-width:170px;">
-          <label>Filter by date</label>
-          <select id="purchDateFilter">${dateFilterOptions}</select>
+        <div style="display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap;">
+          ${approveAllBtn}
+          <div class="field" style="min-width:170px;">
+            <label>Filter by date</label>
+            <select id="purchDateFilter">${dateFilterOptions}</select>
+          </div>
         </div>
       </div>
       <div class="cardbody" style="padding:0;">
-        ${groupsHtml || `<div class="empty">${purchaseDateFilter ? `No purchases logged for ${esc(purchaseDateFilter)}.` : "No purchases logged yet."}</div>`}
+        ${groupsHtml || `<div class="empty">${purchaseApprovalFilter ? (purchaseDateFilter ? `Nothing waiting for approval on ${esc(purchaseDateFilter)}.` : "Nothing waiting for approval.") : (purchaseDateFilter ? `No purchases logged for ${esc(purchaseDateFilter)}.` : "No purchases logged yet.")}</div>`}
       </div>
     </div>`;
 }
@@ -8821,6 +8854,9 @@ function wireTabEvents(){
         entry.agent = supPick.agent || "";
         if(currentUser){ entry.loggedBy = currentUser.name; entry.receivedBy = currentUser.name; }
         entry.loggedTime = entry.receivedTime;
+        // the server marks it "no order on file" and, unless a buyer logged it, waits for a buyer's approval (Dec 2026); shown the same here
+        entry.noOrder = "yes";
+        if(canBuy_() && currentUser){ entry.approvedBy = currentUser.name; entry.approvedDate = today; }
         DATA.purchaseCosts = DATA.purchaseCosts.filter(p=> p.id !== entry.id);
         DATA.purchaseIssues = DATA.purchaseIssues.filter(p=> !(p.baseProduct===bp && p.date===today));
         DATA.purchaseCosts.push(entry);
@@ -9189,6 +9225,24 @@ function wireTabEvents(){
     document.getElementById("purchDateFilter").addEventListener("change", (e)=>{
       purchaseDateFilter = e.target.value;
       render();
+    });
+    document.querySelectorAll("[data-pc-stat]").forEach(el=>{
+      el.addEventListener("click", ()=>{
+        purchaseApprovalFilter = !purchaseApprovalFilter;
+        // lines waiting can be from any day: switching the tile on shows all dates (the date filter still narrows it after)
+        if(purchaseApprovalFilter) purchaseDateFilter = "";
+        render();
+      });
+    });
+    document.querySelectorAll("[data-approve-noorder]").forEach(b=>{
+      b.addEventListener("click", ()=> approveNoOrder_([b.dataset.approveNoorder], b));
+    });
+    const approveAllNoOrderBtn = document.getElementById("approveAllNoOrderBtn");
+    if(approveAllNoOrderBtn) approveAllNoOrderBtn.addEventListener("click", ()=>{
+      const ids = DATA.purchaseCosts.filter(p=> awaitingApproval_(p) && (!purchaseDateFilter || (p.date||"(no date)")===purchaseDateFilter)).map(p=> p.id);
+      if(!ids.length) return;
+      if(!confirm("Approve " + ids.length + " line" + (ids.length===1?"":"s") + " booked in with no order on file?\n\nOnly approve what you have checked really arrived.")) return;
+      approveNoOrder_(ids, approveAllNoOrderBtn);
     });
     // The manual "New purchase entry" draft form (add/clear/submit a batch of typed-in lines) was
     // removed here — Shane's call: everything now comes in through Receiving, Quick Buy, or the Shopping
