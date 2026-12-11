@@ -600,6 +600,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.11a  — Price Export: the prices a push or price-file download sends are now recorded on the server for that day only. They used to be saved as the whole price list, which the server refuses if anyone else saved anything while the push ran, and 10 Dec's 224 prices were lost that way (the day then showed "never reached Sage"). Also fixes the "never reached Sage" banner, which spread every item into its own column. Needs the new server.
 //  v2026.12.10c  — Push prices to Sage: when Sage already holds every price (nothing to change), the grey Push button is replaced by "Nothing to change — record as sent". It sends nothing to Sage; it just records the day's prices as sent, so the day stops being flagged. Needed on 10 Dec: the salad's price had been typed into Veg's Sage by hand, so 9 Dec could never be recorded.
 //  v2026.12.10b  — Price Export > Download record says WHY a day is flagged instead of only "changed since download". An item that never reached one company's Sage is named with that company, e.g. "Pineapple and Carrot Salad - KG not in Veg yet (no price in Sage)" (the reason shows once Sage has been read on the page, by Push or Check Sage). Real cost changes show as "2 costs changed since download". Hover a flagged day to see every item, or click it to open that day; its banner lists the items and what to do (e.g. type the price into Sage once, then push again). Found 10 Dec: Veg's Sage had no price for that salad, so every push skipped it and 3-9 Dec all showed "changed since download" although nothing had changed.
 //  v2026.12.10a  — Stock booked in at Receiving with "Log stock with no order on file" now has to be approved by a buyer. Such lines are labelled "No order – awaiting approval" wherever a purchase shows (Shopping List, Quick Buy, Archive, Purchase Costs). Purchase Costs has a "No order – awaiting approval" tile (click to see only those, click again to clear) with an Approve button per line and "Approve all shown". When the owner or procurement books one in themselves it is approved at once. The server also stops Receiving-only staff from logging or changing orders: they can only book in new stock with no order on file. Needs the new server.
@@ -667,7 +668,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.10c";
+const APP_VERSION = "v2026.12.11a";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -6510,6 +6511,14 @@ async function sagePushRunCompany_(S, C, todo){
   }
   return halted;
 }
+// The prices a push / price-file download sent for one day go to the server as just that day's items (owner, 11 Dec 2026). They used to
+// be saved as the WHOLE price log, which the server refuses whenever anyone else saved anything in the meantime — on 11 Dec that dropped
+// all 224 of 10 Dec's prices and the day showed "never reached Sage". This can't clash with other saves; a lost connection is retried.
+function recordPriceQuotes_(date, rows){
+  const quotes = (rows||[]).map(r=> ({item:r.item, price:r.price, cost:r.cost, marginPct:r.marginPct}));
+  if(!date || !quotes.length) return Promise.resolve(true);
+  return persistPurchaseAction({action:"recordPriceQuotes", date, quotes}, "Prices recorded as sent");
+}
 // Prices Sage now holds count as "sent": they get PriceQuotes (so the next export / the Check Sage card compare against them) and a
 // download-log entry for every 150-row part where EVERY item ended up correct in that company's Sage — exactly what the manual download records.
 function sagePushRecord_(S){
@@ -6548,7 +6557,7 @@ function sagePushRecord_(S){
     const live = sageLiveByCo[C.co];
     if(live && live.byCode) S.rows.forEach((r,i)=>{ const rec = C.results[i], v = live.byCode[r.itemCode]; if(rec && rec.status==="updated" && v && rec.newExcl!==null && rec.newExcl!==undefined){ v.__defEx = rec.newExcl; v.__defIn = rec.newIncl; } });
   });
-  dlSaveChain = dlSaveChain.then(()=> persist("Prices recorded as sent", ["priceQuotes"])).catch(()=>{});
+  dlSaveChain = dlSaveChain.then(()=> recordPriceQuotes_(S.date, okRows)).catch(()=>{});
   S.recorded = okRows.length+" price"+(okRows.length===1?"":"s")+" recorded as sent"+(logged ? ", "+logged+" file part"+(logged===1?"":"s")+" marked as exported" : (parts ? " (no file part is fully done yet)" : ""))+".";
 }
 function sagePushDraw_(){
@@ -6941,10 +6950,10 @@ function priceExportStaleBanner_(st, date){
   if(w.stuck.length){
     const known = w.stuck.some(d=> Object.keys(d.why).length);
     const noPrice = w.stuck.some(d=> Object.values(d.why).some(r=> r==="no price in Sage"));
-    out.push(`<div class="banner warn">⚠ ${w.stuck.length} item${w.stuck.length===1?"":"s"} for ${esc(date)} never reached Sage: ${w.stuck.slice(0,25).map(d=> `<b>${esc(itemShortName_(d.item))}</b> (${esc(stuckWhere_(d))}; ${money(d.newPrice)} to send)`).join("; ")}${w.stuck.length>25?" and "+(w.stuck.length-25)+" more":""}. Nothing changed after the push or download — ${w.stuck.length===1?"this item was":"these items were"} skipped, so ${w.stuck.length===1?"it is":"they are"} offered again every day until ${w.stuck.length===1?"it gets":"they get"} through. ${noPrice ? "A push can't change an item that has no price at all in Sage (it can't work out the VAT): type the price into that item in Sage once, then push this day again. " : ""}${known ? "" : "Open Push to see why each one was skipped there (e.g. no price in Sage, blocked), fix it, then push this day again. "}Once a later day's price gets through, the earlier days clear on their own.</div>`);
+    out.push(`<div class="banner warn"><span>⚠ ${w.stuck.length} item${w.stuck.length===1?"":"s"} for ${esc(date)} never reached Sage: ${w.stuck.slice(0,25).map(d=> `<b>${esc(itemShortName_(d.item))}</b> (${esc(stuckWhere_(d))}; ${money(d.newPrice)} to send)`).join("; ")}${w.stuck.length>25?" and "+(w.stuck.length-25)+" more":""}. Nothing changed after the push or download — ${w.stuck.length===1?"this item was":"these items were"} skipped, so ${w.stuck.length===1?"it is":"they are"} offered again every day until ${w.stuck.length===1?"it gets":"they get"} through. ${noPrice ? "A push can't change an item that has no price at all in Sage (it can't work out the VAT): type the price into that item in Sage once, then push this day again. " : ""}${known ? "" : "Open Push to see why each one was skipped there (e.g. no price in Sage, blocked), fix it, then push this day again. "}Once a later day's price gets through, the earlier days clear on their own.</span></div>`);
   }
   if(w.changed.length || !w.stuck.length){
-    out.push(`<div class="banner warn">⚠ Prices or costs for ${esc(date)} changed after they were downloaded (${esc(stale.map(c=> c.name + (c.parts>1 && c.partStates ? " — " + c.partStates.map((ps,ix)=> ps.state==="current" ? "" : "part "+(ix+1)).filter(Boolean).join(" and ") : "")).join("; "))}). Sage still has the old figures${w.changed.length ? " for: "+w.changed.slice(0,25).map(d=> esc(itemShortName_(d.item))+" ("+esc(changedLine_(d))+")").join("; ")+(w.changed.length>25?" and "+(w.changed.length-25)+" more":"") : " — no individual item's price or cost differs from what was recorded as sent, so this is a flag from the way the file splits into parts (a line added or removed shifts which part it falls in) or from a download made before the app recorded exact figures. Re-downloading clears it"}. Push or download this day again for ${stale.length>1?"each company":esc(stale[0].name)} — sending the same day twice is safe.</div>`);
+    out.push(`<div class="banner warn"><span>⚠ Prices or costs for ${esc(date)} changed after they were downloaded (${esc(stale.map(c=> c.name + (c.parts>1 && c.partStates ? " — " + c.partStates.map((ps,ix)=> ps.state==="current" ? "" : "part "+(ix+1)).filter(Boolean).join(" and ") : "")).join("; "))}). Sage still has the old figures${w.changed.length ? " for: "+w.changed.slice(0,25).map(d=> esc(itemShortName_(d.item))+" ("+esc(changedLine_(d))+")").join("; ")+(w.changed.length>25?" and "+(w.changed.length-25)+" more":"") : " — no individual item's price or cost differs from what was recorded as sent, so this is a flag from the way the file splits into parts (a line added or removed shifts which part it falls in) or from a download made before the app recorded exact figures. Re-downloading clears it"}. Push or download this day again for ${stale.length>1?"each company":esc(stale[0].name)} — sending the same day twice is safe.</span></div>`);
   }
   return out.join("");
 }
@@ -9723,7 +9732,7 @@ function wireTabEvents(){
         // side by side; the server's replies could come back out of order, this tab ended up holding an older data version than
         // the server, and the next poll then wrongly said "someone else saved". Queued, each save finishes (and absorbs its own
         // version) before the next one starts.
-        dlSaveChain = dlSaveChain.then(()=> persistPurchaseAction({action:"logCostCsvDownload", entry: dlEntry}, "Download started — recorded")).then(()=> persist("Prices recorded as sent", ["priceQuotes"])).catch(()=>{});
+        dlSaveChain = dlSaveChain.then(()=> persistPurchaseAction({action:"logCostCsvDownload", entry: dlEntry}, "Download started — recorded")).then(()=> recordPriceQuotes_(sellingCsvDate, fileRows)).catch(()=>{});
       });
     });
   }
