@@ -136,7 +136,6 @@
   input[type=text], input[type=number], input[type=date], select, textarea{
     padding:7px 9px; border-radius:6px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); width:100%;
   }
-  #bldSignForm input[type=password]{padding:7px 9px; border-radius:6px; border:1px solid var(--line); background:var(--surface-2); color:var(--ink); width:100%;} /* Receiving > Blendid sign-in */
   textarea{font-family:"IBM Plex Mono",monospace; font-size:12px; min-height:160px; resize:vertical;}
   .searchbar{display:flex; align-items:center; gap:8px; background:var(--surface-2); border:1px solid var(--line); border-radius:7px; padding:6px 10px; min-width:220px;}
   .searchbar input{border:none; background:transparent; padding:2px 0;}
@@ -601,7 +600,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
-//  v2026.12.11a  — Receiving has a Daily Fruit | Blendid switch for the shared bay. The Blendid side books in Blendid's smoothie ingredients straight into the Blendid app (supplier, delivery note, temperature, and per ingredient the quantity, unit, best before, batch/lot and a note), and lists Blendid's recent deliveries. It asks for the person's own Blendid name and password (kept for the shift, until "Sign out of Blendid" or logging out of this app). Nothing on the Daily Fruit side changes. Needs the Blendid server update of 11 Dec (live).
+//  v2026.12.11b  — Removed the Blendid tab from Receiving again (added in v2026.12.11a): Blendid books in its deliveries on its own computer with its own login, on ops.blendid.co.za. Receiving is back to how it was in v2026.12.10c.
 //  v2026.12.10c  — Push prices to Sage: when Sage already holds every price (nothing to change), the grey Push button is replaced by "Nothing to change — record as sent". It sends nothing to Sage; it just records the day's prices as sent, so the day stops being flagged. Needed on 10 Dec: the salad's price had been typed into Veg's Sage by hand, so 9 Dec could never be recorded.
 //  v2026.12.10b  — Price Export > Download record says WHY a day is flagged instead of only "changed since download". An item that never reached one company's Sage is named with that company, e.g. "Pineapple and Carrot Salad - KG not in Veg yet (no price in Sage)" (the reason shows once Sage has been read on the page, by Push or Check Sage). Real cost changes show as "2 costs changed since download". Hover a flagged day to see every item, or click it to open that day; its banner lists the items and what to do (e.g. type the price into Sage once, then push again). Found 10 Dec: Veg's Sage had no price for that salad, so every push skipped it and 3-9 Dec all showed "changed since download" although nothing had changed.
 //  v2026.12.10a  — Stock booked in at Receiving with "Log stock with no order on file" now has to be approved by a buyer. Such lines are labelled "No order – awaiting approval" wherever a purchase shows (Shopping List, Quick Buy, Archive, Purchase Costs). Purchase Costs has a "No order – awaiting approval" tile (click to see only those, click again to clear) with an Approve button per line and "Approve all shown". When the owner or procurement books one in themselves it is approved at once. The server also stops Receiving-only staff from logging or changing orders: they can only book in new stock with no order on file. Needs the new server.
@@ -669,7 +668,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.11a";
+const APP_VERSION = "v2026.12.11b";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -728,7 +727,6 @@ let receivingSearch = ""; // filters BOTH the Pending delivery and Recently rece
 let receivingTileFilter = ""; // "" | "pending" | "received" | "discrepancy" | "notreceived" — which of the four summary tiles atop Receiving is toggled on; narrows the page down to just that tile's card (and, for "discrepancy", to just the discrepant rows within Recently received). Same toggle convention as Shopping List's status tiles — see renderReceiving()
 // optional custom date range for the "Recently received" table on Receiving — both empty means the
 // default RECEIVING_RECENT_DAYS window (unchanged behavior); setting either overrides it — see renderReceiving()
-let receivingBiz = (()=>{ try{ return sessionStorage.getItem("dfReceivingBiz")==="blendid" ? "blendid" : "df"; }catch(e){ return "df"; } })(); // Receiving > Daily Fruit | Blendid switch (shared bay, 11 Dec 2026) - see renderBlendidReceiving_()
 let receivingDateFrom = "";
 let receivingDateTo = "";
 // Stock Variance (shrinkage) tab — both view-only, never sent to the backend: how big a gap (as % of
@@ -969,12 +967,6 @@ function hasUnsavedInlineEdit(){
   for(const el of document.querySelectorAll(".sup-select")){ if(el.value !== (el.dataset.initial||"")) return true; }
   for(const el of document.querySelectorAll(".sup-other")){ if(el.style.display!=="none" && el.value.trim()) return true; }
   if(shoppingBuyEditing.size > 0 || shoppingIssueEditing.size > 0 || quickBuySelected !== null) return true;
-  if(currentTab==="receiving" && receivingBiz==="blendid"){
-    // Blendid tab: a delivery being typed, or a half-typed Blendid sign-in, must not be wiped by the 20-second refresh.
-    if(bldFormDirty_() || bldSaving || bldSign.busy) return true;
-    for(const el of document.querySelectorAll("#bldSignForm input")){ if(el.value) return true; }
-    return false;
-  }
   if(currentTab==="receiving"){
     if(receivingEditing.size > 0 || receivingNotReceivedEditing.size > 0) return true;
     // .receive-qty and .notreceived-reason always start empty (no pre-fill), so any value at all means
@@ -2951,7 +2943,6 @@ function sessionEnded_(msg){
   if(!currentUser) return;
   currentUser = null;
   try{ sessionStorage.removeItem("dailyFruitUser"); }catch(e){}
-  if(typeof bldForget_==="function"){ bldForget_(""); bldForm = bldEmptyForm_(); }
   DATA = emptyDataShape();
   dataLoaded = false;
   dataLoadError = null;
@@ -2965,7 +2956,6 @@ function logout_(msg){
   if(currentUser && currentUser.token) apiPost_({action:"logout"}).catch(()=>{});
   currentUser = null;
   try{ sessionStorage.removeItem("dailyFruitUser"); }catch(e){}
-  bldForget_(""); bldForm = bldEmptyForm_(); // the Blendid sign-in on Receiving goes with the Daily Fruit one
   DATA = emptyDataShape();
   dataLoaded = false;
   dataLoadError = null;
@@ -4863,300 +4853,7 @@ function receivingStatBlock(label, filterValue, currentFilter, count, color, sma
     <div class="label">${esc(label)}</div><div class="value${small?" small":""}"${color?` style="color:${color}"`:""}>${count}</div>
   </div>`;
 }
-// ---------- Receiving > Blendid (Shane, 11 Dec 2026) ----------
-// Blendid and Daily Fruit share the receiving bay, and the bay computer stays logged in to this app. The Blendid tab books in
-// Blendid's smoothie ingredients straight into the Blendid app (its own server and records, ops.blendid.co.za), so nothing here
-// touches Daily Fruit's stock. Shane chose a SEPARATE Blendid sign-in: the clerk signs in with their Blendid name + password,
-// kept for the shift (this browser tab, until Blendid's 14-hour sign-in runs out or they sign out). The Daily Fruit login is
-// never sent to Blendid and the Blendid password is never stored.
-const BLENDID_API_URL = "https://cswxhdjnpnnfidouhcpd.supabase.co/functions/v1/blendid";
-const BLD_UNITS_FALLBACK = ["kg","g","l","ml","each","box","case","bag","tub","bottle","tray"];
-let bldUser = (()=>{ try{ const u = JSON.parse(sessionStorage.getItem("dfBlendidUser")||"null"); return (u && u.name && u.token) ? u : null; }catch(e){ return null; } })();
-let bldData = null;          // last getBlendidReceiving reply
-let bldLoading = false;      // a load is in flight
-let bldLoadError = "";
-let bldSign = {name:"", busy:false, error:"", change:false, tempPw:""}; // sign-in form; change = Blendid wants a new password first
-let bldSaving = false;
-let bldMsg = "";             // "Saved BD0003 ..." after a save
-let bldSaveError = "";
-let bldTile = "";            // "" | "today" | "cancelled" - tile filter on the deliveries list
-let bldFrom = "", bldTo = ""; // list date range ("" = Blendid's default, the last 14 days)
-function bldEmptyLine_(){ return {ingredient:"", qty:"", unit:"kg", bestBefore:"", batchRef:"", note:""}; }
-function bldEmptyForm_(){ return {supplier:"", ref:"", tempC:"", notes:"", lines:[bldEmptyLine_()]}; }
-let bldForm = bldEmptyForm_();
-function bldFormDirty_(){
-  const f = bldForm;
-  if(f.supplier.trim() || f.ref.trim() || String(f.tempC).trim() || f.notes.trim()) return true;
-  return f.lines.some(l=> l.ingredient.trim() || String(l.qty).trim() || l.bestBefore || l.batchRef.trim() || l.note.trim());
-}
-function setReceivingBiz_(biz){
-  receivingBiz = biz === "blendid" ? "blendid" : "df";
-  try{ sessionStorage.setItem("dfReceivingBiz", receivingBiz); }catch(e){}
-}
-function bldForget_(msg){
-  bldUser = null; bldData = null; bldLoadError = "";
-  try{ sessionStorage.removeItem("dfBlendidUser"); }catch(e){}
-  bldSign = {name: bldSign.name, busy:false, error: msg||"", change:false, tempPw:""};
-}
-// One call to the Blendid app. GETs carry everything in the address, POSTs a plain-text JSON body (no CORS preflight),
-// exactly like the Blendid site does. A "please sign in again" reply drops the Blendid sign-in only, never the Daily Fruit one.
-async function bldApi_(method, action, params, signedIn){
-  const args = Object.assign({action}, params||{});
-  if(signedIn !== false && bldUser){ args.userName = bldUser.name; args.token = bldUser.token; }
-  let res;
-  if(method === "GET"){
-    const q = new URLSearchParams();
-    Object.keys(args).forEach(k=>{ if(args[k] !== undefined && args[k] !== null && args[k] !== "") q.set(k, String(args[k])); });
-    res = await fetch(BLENDID_API_URL + "?" + q.toString());
-  } else {
-    res = await fetch(BLENDID_API_URL, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body: JSON.stringify(args)});
-  }
-  let j = null;
-  try{ j = await res.json(); }catch(e){ j = null; }
-  if(!j) throw new Error("No answer from Blendid - check the internet and try again.");
-  if(!j.ok){
-    const err = j.error || "Blendid refused that.";
-    if(signedIn !== false && /sign in again/i.test(err)){ bldForget_("Blendid signed you out - please sign in again."); render(); }
-    throw new Error(err);
-  }
-  return j.data;
-}
-async function bldLoad_(){
-  if(!bldUser || bldLoading) return;
-  bldLoading = true; bldLoadError = ""; setSyncBusy(true); render();
-  try{ bldData = await bldApi_("GET", "getBlendidReceiving", {from: bldFrom, to: bldTo}); }
-  catch(e){ if(bldUser) bldLoadError = e.message || String(e); }
-  finally{ bldLoading = false; setSyncBusy(false); if(currentTab==="receiving" && receivingBiz==="blendid") render(); }
-}
-async function bldSignIn_(){
-  const name = (document.getElementById("bldSignName")||{}).value || "";
-  const pwEl = document.getElementById("bldSignPw");
-  bldSign.name = name.trim();
-  if(bldSign.change){
-    const n1 = (document.getElementById("bldNewPw1")||{}).value || "", n2 = (document.getElementById("bldNewPw2")||{}).value || "";
-    if(!n1){ bldSign.error = "Type a new password."; render(); return; }
-    if(n1 !== n2){ bldSign.error = "The two new passwords are not the same."; render(); return; }
-    bldSign.busy = true; bldSign.error = ""; setSyncBusy(true); render();
-    try{
-      const s = await bldApi_("POST", "blendidSetPassword", {userName: bldSign.name, password: bldSign.tempPw, newPassword: n1}, false);
-      bldSign.tempPw = ""; bldSign.change = false;
-      bldSignedIn_(s);
-    }catch(e){ bldSign.error = e.message || String(e); }
-    finally{ bldSign.busy = false; setSyncBusy(false); render(); }
-    return;
-  }
-  const pw = pwEl ? pwEl.value : "";
-  if(!bldSign.name || !pw){ bldSign.error = "Type your Blendid name and password."; render(); return; }
-  bldSign.busy = true; bldSign.error = ""; setSyncBusy(true); render();
-  try{
-    const s = await bldApi_("POST", "blendidSignIn", {userName: bldSign.name, password: pw}, false);
-    if(s.mustChange){ bldSign.change = true; bldSign.tempPw = pw; bldSign.name = s.name || bldSign.name; }
-    else bldSignedIn_(s);
-  }catch(e){ bldSign.error = e.message || String(e); }
-  finally{ bldSign.busy = false; setSyncBusy(false); render(); }
-}
-function bldSignedIn_(s){
-  bldUser = {name: s.name, role: s.role, token: s.token};
-  try{ sessionStorage.setItem("dfBlendidUser", JSON.stringify(bldUser)); }catch(e){}
-  bldSign = {name: s.name, busy:false, error:"", change:false, tempPw:""};
-  bldData = null;
-  setTimeout(bldLoad_, 0);
-}
-async function bldSave_(){
-  if(bldSaving) return;
-  const f = bldForm;
-  const lines = f.lines.filter(l=> l.ingredient.trim() || String(l.qty).trim());
-  bldMsg = ""; bldSaveError = "";
-  if(!f.supplier.trim()){ bldSaveError = "Type the supplier."; render(); return; }
-  if(!lines.length){ bldSaveError = "Add at least one ingredient."; render(); return; }
-  const noName = lines.find(l=> !l.ingredient.trim());
-  if(noName){ bldSaveError = "Every line needs an ingredient."; render(); return; }
-  bldSaving = true; setSyncBusy(true); render();
-  try{
-    const r = await bldApi_("POST", "blendidReceiveDelivery", {
-      supplier: f.supplier.trim(), ref: f.ref.trim(), tempC: String(f.tempC).trim(), notes: f.notes.trim(),
-      source: "Procurement receiving bay",
-      lines: lines.map(l=> ({ingredient: l.ingredient.trim(), qty: String(l.qty).trim(), unit: l.unit, bestBefore: l.bestBefore, batchRef: l.batchRef.trim(), note: l.note.trim()}))
-    });
-    bldMsg = `Saved ${r.id} - ${r.lines} line${r.lines===1?"":"s"} booked in to Blendid.`;
-    bldForm = bldEmptyForm_();
-    bldSaving = false; setSyncBusy(false);
-    bldLoad_();
-    return;
-  }catch(e){ bldSaveError = e.message || String(e); }
-  bldSaving = false; setSyncBusy(false); render();
-}
-async function bldCancel_(id){
-  const reason = prompt("Why is " + id + " cancelled? (it stays on record, marked cancelled)");
-  if(reason === null) return;
-  if(!reason.trim()){ alert("Say why it is cancelled."); return; }
-  setSyncBusy(true);
-  try{ await bldApi_("POST", "blendidCancelDelivery", {id, reason: reason.trim()}); bldMsg = id + " cancelled."; }
-  catch(e){ alert(e.message || String(e)); }
-  finally{ setSyncBusy(false); }
-  bldLoad_();
-}
-function renderReceivingBizSwitch_(){
-  return `<div class="subtabs" role="tablist" aria-label="Which business is receiving">
-    <button class="subtab ${receivingBiz!=="blendid"?"active":""}" data-receiving-biz="df" role="tab" aria-selected="${receivingBiz!=="blendid"}">Daily Fruit</button>
-    <button class="subtab ${receivingBiz==="blendid"?"active":""}" data-receiving-biz="blendid" role="tab" aria-selected="${receivingBiz==="blendid"}">Blendid</button>
-  </div>`;
-}
-function renderBlendidReceiving_(){
-  const head = `
-    <div class="pagehead">
-      <div><h2>Receiving - Blendid</h2><p>Smoothie ingredients for Blendid, booked in to the Blendid app. Daily Fruit stock is not touched; switch back with the Daily Fruit button above.</p></div>
-    </div>`;
-  if(!bldUser){
-    const busy = bldSign.busy;
-    return renderReceivingBizSwitch_() + head + `
-      <div class="card" style="max-width:560px;">
-        <div class="cardhead"><div><h3>${bldSign.change ? "Choose a new Blendid password" : "Sign in to Blendid"}</h3>
-          <div class="desc">${bldSign.change ? `Blendid wants ${esc(bldSign.name)} to choose a new password first: at least 8 characters, letters and a number, not your name.` : "Use your own Blendid name and password (the ops.blendid.co.za login). You stay signed in for this shift, until you sign out."}</div></div></div>
-        <div class="cardbody">
-          <form id="bldSignForm" autocomplete="off" style="display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end;">
-            ${bldSign.change ? `
-              <div class="field" style="min-width:200px;"><label>New password</label><input type="password" id="bldNewPw1" autocomplete="new-password"></div>
-              <div class="field" style="min-width:200px;"><label>New password again</label><input type="password" id="bldNewPw2" autocomplete="new-password"></div>` : `
-              <div class="field" style="min-width:200px;"><label>Blendid name</label><input type="text" id="bldSignName" autocomplete="off" value="${esc(bldSign.name)}"></div>
-              <div class="field" style="min-width:200px;"><label>Password</label><input type="password" id="bldSignPw" autocomplete="new-password"></div>`}
-            <button class="btn primary" type="submit" ${busy?"disabled":""}>${busy ? "Signing in…" : (bldSign.change ? "Save password" : "Sign in")}</button>
-            ${bldSign.change ? `<button class="btn" type="button" id="bldSignBack" ${busy?"disabled":""}>Back</button>` : ""}
-          </form>
-          ${bldSign.error ? `<p style="color:var(--critical);margin:10px 0 0;">${esc(bldSign.error)}</p>` : ""}
-        </div>
-      </div>`;
-  }
-  const d = bldData;
-  const units = (d && d.units && d.units.length) ? d.units : BLD_UNITS_FALLBACK;
-  const ingredients = (d && d.ingredients) || [];
-  const suppliers = (d && d.suppliers) || [];
-  const today = (d && d.today) || todaySA();
-  const all = (d && d.deliveries) || [];
-  const live = all.filter(x=> x.status !== "Cancelled");
-  const todays = live.filter(x=> x.day === today);
-  const cancelled = all.filter(x=> x.status === "Cancelled");
-  const shown = bldTile === "today" ? todays : bldTile === "cancelled" ? cancelled : all;
-  const tile = (key, label, n, color)=> `<div class="stat clickable ${bldTile===key?"active":""}" data-bld-tile="${key}" title="${bldTile===key?"Show all":"Show only these"}"><div class="label">${esc(label)}</div><div class="value" style="color:${color}">${n}</div></div>`;
-  const rangeText = d ? `${d.from} to ${d.to}` : "the last 14 days";
-  const unitOpts = (sel)=> units.map(u=> `<option value="${esc(u)}" ${u===sel?"selected":""}>${esc(u)}</option>`).join("");
-  const lineRows = bldForm.lines.map((l, i)=> `
-    <tr>
-      <td><input type="text" list="bldIngList" data-bld-l="${i}" data-bld-k="ingredient" value="${esc(l.ingredient)}" placeholder="e.g. Mango pulp" style="min-width:180px;"></td>
-      <td><input type="text" inputmode="decimal" data-bld-l="${i}" data-bld-k="qty" value="${esc(l.qty)}" style="width:80px;"></td>
-      <td><select data-bld-l="${i}" data-bld-k="unit" style="min-width:84px;">${unitOpts(l.unit)}</select></td>
-      <td><input type="date" data-bld-l="${i}" data-bld-k="bestBefore" value="${esc(l.bestBefore)}"></td>
-      <td><input type="text" data-bld-l="${i}" data-bld-k="batchRef" value="${esc(l.batchRef)}" placeholder="supplier's lot" style="width:120px;"></td>
-      <td><input type="text" data-bld-l="${i}" data-bld-k="note" value="${esc(l.note)}" placeholder="damaged, short…" style="min-width:140px;"></td>
-      <td>${bldForm.lines.length > 1 ? `<button class="btn small ghost" type="button" data-bld-del="${i}" title="Remove this line">✕</button>` : ""}</td>
-    </tr>`).join("");
-  const delRows = shown.map(x=>{
-    const lines = (x.lines||[]).map(l=> `${esc(l.ingredient)} ${esc(fmtNum(Number(l.qty)||0, Number.isInteger(Number(l.qty)||0)?0:2))} ${esc(l.unit||"")}${l.bestBefore?` <span class="helptext">(bb ${esc(l.bestBefore)})</span>`:""}${l.batchRef?` <span class="helptext">lot ${esc(l.batchRef)}</span>`:""}${l.note?` <span class="helptext">· ${esc(l.note)}</span>`:""}`).join("<br>");
-    const isCan = x.status === "Cancelled";
-    return `<tr${isCan?` style="opacity:.6;"`:""}>
-      <td><b>${esc(x.id)}</b><div class="helptext">${esc((x.receivedAt||"").replace("T"," ").slice(0,16))}</div></td>
-      <td>${esc(x.supplier)}${x.ref?`<div class="helptext">${esc(x.ref)}</div>`:""}</td>
-      <td>${lines}${x.notes?`<div class="helptext">${esc(x.notes)}</div>`:""}</td>
-      <td class="num">${x.tempC!=="" && x.tempC!==null && x.tempC!==undefined ? esc(String(x.tempC))+" °C" : "—"}</td>
-      <td>${esc(x.receivedBy||"")}</td>
-      <td>${isCan ? chip("cancelled","critical") + `<div class="helptext">${esc(x.cancelReason||"")} (${esc(x.cancelledBy||"")})</div>` : chip("received","good")}
-        ${!isCan && d && d.canManage ? `<div style="margin-top:4px;"><button class="btn small" data-bld-cancel="${esc(x.id)}">Cancel</button></div>` : ""}</td>
-    </tr>`;
-  }).join("");
-  return renderReceivingBizSwitch_() + head + `
-    <div class="card"><div class="cardbody" style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;justify-content:space-between;">
-      <div>Signed in to Blendid as <b>${esc(bldUser.name)}</b> <span class="helptext">(${esc(bldUser.role||"")})</span></div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn small" id="bldRefresh" ${bldLoading?"disabled":""}>${bldLoading ? "Loading…" : "↻ Refresh"}</button>
-        <button class="btn small" id="bldSignOut">Sign out of Blendid</button>
-      </div>
-    </div></div>
-    ${bldLoadError ? `<div class="card"><div class="cardbody" style="color:var(--critical);">Could not load Blendid deliveries: ${esc(bldLoadError)}</div></div>` : ""}
-    <div class="cardrow">
-      ${tile("today", "Booked in today", todays.length, "var(--ink)")}
-      ${tile("", "Deliveries (" + rangeText + ")", live.length, "var(--ink)")}
-      ${tile("cancelled", "Cancelled", cancelled.length, cancelled.length ? "var(--critical)" : "var(--good)")}
-    </div>
-    <div class="card">
-      <div class="cardhead"><div><h3>Book in a Blendid delivery</h3><div class="desc">One line per ingredient. New ingredient names are added to Blendid's ingredient list (a Blendid manager prices them later).</div></div></div>
-      <div class="cardbody">
-        <datalist id="bldIngList">${ingredients.map(g=> `<option value="${esc(g.name)}"></option>`).join("")}</datalist>
-        <datalist id="bldSupList">${suppliers.map(s=> `<option value="${esc(s)}"></option>`).join("")}</datalist>
-        <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:12px;">
-          <div class="field" style="min-width:200px;"><label>Supplier</label><input type="text" list="bldSupList" data-bld-f="supplier" value="${esc(bldForm.supplier)}"></div>
-          <div class="field" style="min-width:160px;"><label>Delivery note / invoice no.</label><input type="text" data-bld-f="ref" value="${esc(bldForm.ref)}"></div>
-          <div class="field" style="width:120px;"><label>Temperature °C</label><input type="text" inputmode="decimal" data-bld-f="tempC" value="${esc(bldForm.tempC)}" placeholder="e.g. -18"></div>
-          <div class="field" style="flex:1;min-width:200px;"><label>Notes</label><input type="text" data-bld-f="notes" value="${esc(bldForm.notes)}" placeholder="anything wrong with the delivery"></div>
-        </div>
-        <div class="tablewrap"><table>
-          <thead><tr><th>Ingredient</th><th>Qty</th><th>Unit</th><th>Best before</th><th>Batch / lot</th><th>Note</th><th></th></tr></thead>
-          <tbody>${lineRows}</tbody>
-        </table></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:12px;">
-          <button class="btn" type="button" id="bldAddLine">+ Add line</button>
-          <button class="btn primary" type="button" id="bldSave" ${bldSaving?"disabled":""}>${bldSaving ? "Saving…" : "Save delivery"}</button>
-          ${bldFormDirty_() ? `<button class="btn ghost" type="button" id="bldClear" ${bldSaving?"disabled":""}>Clear</button>` : ""}
-          ${bldMsg ? `<span style="color:var(--good);font-weight:600;">${esc(bldMsg)}</span>` : ""}
-          ${bldSaveError ? `<span style="color:var(--critical);font-weight:600;">${esc(bldSaveError)}</span>` : ""}
-        </div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="cardhead">
-        <div><h3>Blendid deliveries</h3><div class="desc">${bldTile==="today" ? "Booked in today." : bldTile==="cancelled" ? "Cancelled deliveries." : "Newest first, " + esc(rangeText) + "."}${d && !d.canManage ? " A Blendid manager can cancel a wrong one." : ""}</div></div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end;">
-          <div class="field"><label>From</label><input type="date" id="bldFrom" value="${esc(bldFrom)}"></div>
-          <div class="field"><label>To</label><input type="date" id="bldTo" value="${esc(bldTo)}"></div>
-          ${bldFrom || bldTo ? `<button class="btn small" id="bldRangeClear">Last 14 days</button>` : ""}
-        </div>
-      </div>
-      <div class="cardbody" style="padding:0;">
-        <div class="tablewrap" style="border:none;border-radius:0;"><table>
-          <thead><tr><th>Delivery</th><th>Supplier</th><th>What came in</th><th class="num">Temp</th><th>By</th><th>Status</th></tr></thead>
-          <tbody>${delRows || `<tr><td colspan="6" class="empty">${bldLoading && !d ? "Loading…" : "Nothing here."}</td></tr>`}</tbody>
-        </table></div>
-      </div>
-    </div>`;
-}
-function wireBlendidReceiving_(){
-  const sf = document.getElementById("bldSignForm");
-  if(sf) sf.addEventListener("submit", (e)=>{ e.preventDefault(); bldSignIn_(); });
-  const back = document.getElementById("bldSignBack");
-  if(back) back.addEventListener("click", ()=>{ bldSign.change = false; bldSign.tempPw = ""; bldSign.error = ""; render(); });
-  if(!bldUser){ const n = document.getElementById(bldSign.change ? "bldNewPw1" : (bldSign.name ? "bldSignPw" : "bldSignName")); if(n && !document.activeElement?.matches?.("input")) n.focus(); return; }
-  if(!bldData && !bldLoading && !bldLoadError) setTimeout(bldLoad_, 0);
-  const on = (id, fn)=>{ const el = document.getElementById(id); if(el) el.addEventListener("click", fn); };
-  on("bldRefresh", ()=> bldLoad_());
-  on("bldSignOut", ()=>{ if(bldFormDirty_() && !confirm("The delivery you are typing is not saved. Sign out of Blendid anyway?")) return; bldForm = bldEmptyForm_(); bldMsg = ""; bldSaveError = ""; bldForget_(""); render(); });
-  on("bldAddLine", ()=>{ bldForm.lines.push(bldEmptyLine_()); bldMsg = ""; render(); const els = document.querySelectorAll('[data-bld-k="ingredient"]'); if(els.length) els[els.length-1].focus(); });
-  on("bldSave", ()=> bldSave_());
-  on("bldClear", ()=>{ if(!confirm("Clear the delivery you are typing?")) return; bldForm = bldEmptyForm_(); bldSaveError = ""; render(); });
-  on("bldRangeClear", ()=>{ bldFrom = ""; bldTo = ""; bldLoad_(); });
-  document.querySelectorAll("[data-bld-tile]").forEach(el=> el.addEventListener("click", ()=>{ const k = el.dataset.bldTile; bldTile = (bldTile === k) ? "" : k; render(); }));
-  document.querySelectorAll("[data-bld-cancel]").forEach(el=> el.addEventListener("click", ()=> bldCancel_(el.dataset.bldCancel)));
-  document.querySelectorAll("[data-bld-del]").forEach(el=> el.addEventListener("click", ()=>{ bldForm.lines.splice(Number(el.dataset.bldDel), 1); if(!bldForm.lines.length) bldForm.lines.push(bldEmptyLine_()); render(); }));
-  ["bldFrom","bldTo"].forEach(id=>{ const el = document.getElementById(id); if(el) el.addEventListener("change", ()=>{ if(id==="bldFrom") bldFrom = el.value; else bldTo = el.value; bldLoad_(); }); });
-  // Typing only updates bldForm (no re-render), so the cursor never jumps; hasUnsavedInlineEdit() holds off the 20-second refresh.
-  document.querySelectorAll("[data-bld-f]").forEach(el=> el.addEventListener("input", ()=>{ bldForm[el.dataset.bldF] = el.value; bldMsg = ""; }));
-  document.querySelectorAll("[data-bld-l]").forEach(el=>{
-    const ev = el.tagName === "SELECT" ? "change" : "input";
-    el.addEventListener(ev, ()=>{
-      const line = bldForm.lines[Number(el.dataset.bldL)]; if(!line) return;
-      line[el.dataset.bldK] = el.value; bldMsg = "";
-      // A known ingredient brings its usual unit with it (e.g. bottles of syrup), unless the clerk already picked one.
-      if(el.dataset.bldK === "ingredient" && bldData){
-        const g = (bldData.ingredients||[]).find(x=> String(x.name).toLowerCase() === el.value.trim().toLowerCase());
-        if(g && g.unit && line.unit === "kg" && g.unit !== "kg"){
-          line.unit = g.unit;
-          const sel = document.querySelector(`select[data-bld-l="${el.dataset.bldL}"]`); if(sel) sel.value = g.unit;
-        }
-      }
-    });
-  });
-}
-
 function renderReceiving(){
-  if(receivingBiz === "blendid") return renderBlendidReceiving_();
   const manage = canManageReceiving();
   // Marking a delivery "Not received" (and seeing the history of what's been marked that way) was
   // originally an Owner/Procurement-only call. Shane's ask (2026-09-22): the Receiving role needs it too
@@ -5305,7 +5002,7 @@ function renderReceiving(){
     </tr>`;
   }).join("");
 
-  return renderReceivingBizSwitch_() + `
+  return `
     <div class="pagehead">
       <div><h2>Receiving</h2><p>${manage ? "Count what's actually arrived and enter the quantity below — the ordered quantity is hidden on purpose so it doesn't get rubber-stamped. Quantities only: prices are confirmed afterwards by procurement, so there's nothing to price here." : "What's still outstanding, and what's been confirmed recently. Read-only for your role."}</p></div>
       <div class="actions">
@@ -9042,13 +8739,6 @@ function wireTabEvents(){
   }
 
   if(currentTab==="receiving"){
-    document.querySelectorAll("[data-receiving-biz]").forEach(b=> b.addEventListener("click", ()=>{
-      if(b.dataset.receivingBiz === receivingBiz) return;
-      setReceivingBiz_(b.dataset.receivingBiz); render(); window.scrollTo(0,0);
-    }));
-    if(receivingBiz === "blendid") wireBlendidReceiving_();
-  }
-  if(currentTab==="receiving" && receivingBiz !== "blendid"){
     document.querySelectorAll("[data-receiving-tile-filter]").forEach(el=>{
       el.addEventListener("click", ()=>{
         const val = el.dataset.receivingTileFilter;
