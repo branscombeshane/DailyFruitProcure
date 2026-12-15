@@ -1,0 +1,5 @@
+{
+  "permissions": {
+    "allow": ["mcp__Supabase_MCP_Beta__execute_sql"]
+  }
+}
