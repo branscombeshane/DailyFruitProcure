@@ -600,6 +600,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.15a  — Festive plan on the Shopping List. Over the festive weeks the holding targets are lowered to a % of normal per week (suggested from last year's sales: 15 Dec week 45%, 22 Dec 40%, 29 Dec 40%, 5 Jan 75%, 12 Jan 90%; the owner or procurement can change them), and the sales of those weeks are left out of the averages, so in January the targets go straight back to normal instead of staying low into February. A live check reads Packing's orders (in within minutes, where the Sage sales report is 2-4 days late) and shows the last 7 days as a % of a normal week, against what the plan expects, with the orders by day. Needs the new server.
 //  v2026.12.11c  — Price Export: the prices a push or price-file download sends are now recorded on the server for that day only. They used to be saved as the whole price list, which the server refuses if anyone else saved anything while the push ran, and 10 Dec's 224 prices were lost that way (the day then showed "never reached Sage"). Also fixes the "never reached Sage" banner, which spread every item into its own column. Needs the new server.
 //  v2026.12.11b  — Removed the Blendid tab from Receiving again (added in v2026.12.11a): Blendid books in its deliveries on its own computer with its own login, on ops.blendid.co.za. Receiving is back to how it was in v2026.12.10c.
 //  v2026.12.10c  — Push prices to Sage: when Sage already holds every price (nothing to change), the grey Push button is replaced by "Nothing to change — record as sent". It sends nothing to Sage; it just records the day's prices as sent, so the day stops being flagged. Needed on 10 Dec: the salad's price had been typed into Veg's Sage by hand, so 9 Dec could never be recorded.
@@ -669,7 +670,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.11c";
+const APP_VERSION = "v2026.12.15a";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -1217,9 +1218,38 @@ function archiveSalesSnapshot(forDate){
   else { DATA.salesHistory.push({date, demand}); }
 }
 
+// ---------- Festive plan (Shane, 15 Dec 2026) ----------
+// "Going into the festive period our orders are starting to slow down but I'm worried the sales reports will show the drop too late to
+// adjust the holdings numbers in time. Then coming out of the festive period we going to have the same problem the other way around."
+// The plan lists weeks (their Monday) with a % of a normal week, pre-filled from last year's Veg + Pyroca sales. On a list day in a
+// planned week the holding target is the normal target x that % (averaged over the list day and the next two days, so a list just
+// before the weeks change already leans towards the next week), and every day of a planned week (% not 100) is left out of the
+// sales averages: the targets are built from normal weeks during the dip and go straight back to normal afterwards, instead of
+// dragging the festive lows through January. The live orders check (ordersPace_) shows whether this year follows the plan.
+// Mirrored in the server (dailyfruit-ops procure/shopping.ts festiveFactor, used by the nightly archive and the 04:30 list).
+function isoAddDays_(d, n){ const x = new Date(String(d).slice(0,10)+"T00:00:00Z"); x.setUTCDate(x.getUTCDate()+n); return x.toISOString().slice(0,10); }
+function mondayOf_(d){ const x = new Date(String(d).slice(0,10)+"T00:00:00Z"); x.setUTCDate(x.getUTCDate()-((x.getUTCDay()+6)%7)); return x.toISOString().slice(0,10); }
+function festiveWeeks_(){
+  const out = {}, fp = DATA.festivePlan;
+  ((fp && Array.isArray(fp.weeks)) ? fp.weeks : []).forEach(w=>{
+    const pct = Number(w && w.pct);
+    if(w && /^\d{4}-\d{2}-\d{2}$/.test(String(w.week)) && isFinite(pct) && pct>=0) out[String(w.week)] = pct/100;
+  });
+  return out;
+}
+function festiveDayFactor_(fw, d){ const f = fw[mondayOf_(d)]; return f===undefined ? 1 : f; }
+function festiveFactor_(d, fw){
+  fw = fw || festiveWeeks_();
+  if(!Object.keys(fw).length) return 1;
+  // rounded so three equal weeks give exactly that % (0.4+0.4+0.4 is not exactly 1.2, and the target is rounded up)
+  return Math.round((festiveDayFactor_(fw, d) + festiveDayFactor_(fw, isoAddDays_(d,1)) + festiveDayFactor_(fw, isoAddDays_(d,2)))/3*10000)/10000;
+}
+function isFestiveDay_(fw, d){ const f = fw[mondayOf_(d)]; return f!==undefined && f!==1; }
+
 function baseProductDemandHistory(baseProduct){
+  const fw = festiveWeeks_(); // festive weeks are left out of the averages (see Festive plan above)
   const points = DATA.salesHistory
-    .filter(h => h.demand && Object.prototype.hasOwnProperty.call(h.demand, baseProduct))
+    .filter(h => h.demand && Object.prototype.hasOwnProperty.call(h.demand, baseProduct) && !isFestiveDay_(fw, h.date))
     .sort((a,b)=> a.date.localeCompare(b.date))
     .map(h=> h.demand[baseProduct]);
   return points.slice(-demandHistoryWindow());
@@ -1269,8 +1299,9 @@ function ceilingFor(baseProduct){
   return (v===undefined||v===null||v==="") ? null : Number(v);
 }
 
-function procurementPlanComputed(){
+function procurementPlanComputed(refDate){
   const derived = itemSetupDerived();
+  const fest = festiveFactor_(refDate || todaySA()); // festive plan: 1 outside it
   const byBase = {};
   for(const it of derived){
     if(!it.baseProduct) continue;
@@ -1289,7 +1320,7 @@ function procurementPlanComputed(){
     // demand estimate = average per-period demand + one standard deviation of spread across recent
     // periods, so irregular/inconsistent ordering automatically earns a bigger cushion than steady demand does.
     const demandEstimate = stats.avg===null ? null : (stats.avg + stats.stdev);
-    let recommended = (demandEstimate!==null) ? Math.ceil(demandEstimate*cm*(1+sb)) : null;
+    let recommended = (demandEstimate!==null) ? Math.ceil(demandEstimate*cm*(1+sb)*fest) : null;
     const ceiling = ceilingFor(baseProduct);
     const cappedByCeiling = (recommended!==null && ceiling!==null && recommended>ceiling);
     if(cappedByCeiling) recommended = ceiling;
@@ -1299,7 +1330,7 @@ function procurementPlanComputed(){
     const missing = matches.some(it => ((it.combinedQty>0 || it.recipeQty>0) && !it.conversionFactor)) ? "Missing conversion factor" : "OK";
     return {baseProduct, rawUnits, recommended, procUnit, consistency, missing, itemCount:matches.length, category,
       historyPeriods:stats.periods, avgDemand:stats.avg, demandStdev:stats.stdev, cycleUsed:cm, bufferUsed:sb,
-      ceiling, cappedByCeiling};
+      ceiling, cappedByCeiling, festiveFactor:fest};
   });
 }
 
@@ -1359,8 +1390,8 @@ function weekendCoverDays_(dateStr){
   return wd===5 ? [5,6,0,1] : (wd===6 ? [6,0,1] : null);
 }
 function weekdayDemandMap_(beforeDate){
-  const m = {};
-  (DATA.salesHistory||[]).filter(h=> h.demand && h.date < beforeDate).sort((a,b)=> a.date<b.date?-1:(a.date>b.date?1:0)).forEach(h=>{
+  const m = {}, fw = festiveWeeks_(); // festive weeks are left out here too (see Festive plan)
+  (DATA.salesHistory||[]).filter(h=> h.demand && h.date < beforeDate && !isFestiveDay_(fw, h.date)).sort((a,b)=> a.date<b.date?-1:(a.date>b.date?1:0)).forEach(h=>{
     const dow = new Date(String(h.date).slice(0,10)+"T00:00:00Z").getUTCDay();
     Object.keys(h.demand).forEach(bp=>{
       const o = m[bp] || (m[bp] = {});
@@ -1370,10 +1401,13 @@ function weekdayDemandMap_(beforeDate){
   Object.keys(m).forEach(bp=> Object.keys(m[bp]).forEach(d=>{ m[bp][d] = m[bp][d].slice(-6); }));
   return m;
 }
-function weekendNeedFor_(wmap, baseProduct, days){
+// facs: the festive factor of each weekend day (by weekday), all 1 outside the festive plan; the safety margin is scaled by their average
+function weekendNeedFor_(wmap, baseProduct, days, facs){
   const p = wmap[baseProduct]; if(!p) return null;
-  let need = 0, any = false;
-  days.forEach(d=>{ const v = p[d]; if(v && v.length){ need += v.reduce((a,b)=>a+b,0)/v.length; any = true; } });
+  facs = facs || {};
+  const fac = d=> facs[d]===undefined ? 1 : Number(facs[d]);
+  let need = 0, any = false, margin = 0;
+  days.forEach(d=>{ const v = p[d]; if(v && v.length){ need += fac(d)*v.reduce((a,b)=>a+b,0)/v.length; any = true; } });
   const sd = v=>{ const mean = v.reduce((a,b)=>a+b,0)/v.length; return Math.sqrt(v.reduce((a,x)=> a+Math.pow(x-mean,2),0)/(v.length-1)); };
   if(days[0]===5){
     // Friday (owner, 7 Dec 2026): the stock has to last four days (Fri-Mon), so the safety margin covers the swings of all four days,
@@ -1381,11 +1415,12 @@ function weekendNeedFor_(wmap, baseProduct, days){
     // Sep-Dec 2026 sales); this takes it to about 85%, close to the other days, for about 3% more stock overall. Saturday is unchanged.
     let v = 0;
     days.forEach(d=>{ const x = p[d]; if(x && x.length>1) v += Math.pow(sd(x),2); });
-    need += 1.5*Math.sqrt(v);
+    margin = 1.5*Math.sqrt(v);
   } else {
     const mon = p[1];
-    if(mon && mon.length>1) need += sd(mon);
+    if(mon && mon.length>1) margin = sd(mon);
   }
+  need += margin*days.reduce((a,d)=> a+fac(d), 0)/days.length;
   return any ? need : null;
 }
 // what is already coming in today for a product: received quantity where booked in, otherwise the ordered quantity, nothing for a line marked not received
@@ -1460,12 +1495,14 @@ function shoppingListComputed(referenceDate){
   // Holdings target — referenceDate defaults to today, since every live caller (Shopping List, Quick
   // Buy, Dashboard) means "right now"; a historical recompute can pass an explicit date instead.
   const today = referenceDate || todaySA();
-  const plan = procurementPlanComputed().filter(r=> !isStockExempt_(r.baseProduct)); // made-to-order items have no stock to compare
+  const plan = procurementPlanComputed(today).filter(r=> !isStockExempt_(r.baseProduct)); // made-to-order items have no stock to compare
   const stockMap = latestStockTakeMap(today);
   const critPct = criticalPctFor(today); // higher on peak days (Tue/Fri/Sat by default)
   const overPct = Number(DATA.shoppingList.overstockPct)||1.5;
   const buyPct = Number(DATA.shoppingList.buyPct)||1; // ratio below which stock still counts as "Buy" (Consider Buying); at/above it, and below the overstock threshold, it's OK — defaults to 100% (old hardcoded behavior)
   const cover = weekendCoverDays_(today), wmap = cover ? weekdayDemandMap_(today) : null; // Friday/Saturday only — see Weekend cover above
+  const fw = festiveWeeks_(), facs = {};
+  if(cover) cover.forEach((wd,i)=>{ facs[wd] = festiveDayFactor_(fw, isoAddDays_(today, i)); }); // festive plan per weekend day (cover runs from today in order)
   const trays = trayNeedMap_(today).byBp; // Fruit Trays: tray orders still to deliver in this buying day's window (same stock)
   const rows = plan.map(row=>{
     const stockEntry = stockMap[row.baseProduct] || null;
@@ -1474,7 +1511,7 @@ function shoppingListComputed(referenceDate){
     let recommended = row.recommended;
     let weekendNeed = null, weekendRaised = false;
     if(cover && recommended!==null && recommended>0){
-      const need = weekendNeedFor_(wmap, row.baseProduct, cover);
+      const need = weekendNeedFor_(wmap, row.baseProduct, cover, facs);
       if(need!==null){
         let n = Math.ceil(need*(1+(Number(row.bufferUsed)||0)));
         if(row.ceiling!==null && row.ceiling!==undefined && n>row.ceiling) n = row.ceiling;
@@ -4005,6 +4042,180 @@ function boughtTodayBlock(count){
   </div>`;
 }
 
+// ---------- Festive plan card + live orders check (Shane, 15 Dec 2026) ----------
+// The plan itself is explained above festiveWeeks_. This card shows it on the Shopping List, lets the owner or procurement change
+// it, and checks it against Packing's orders, which arrive within minutes of invoicing (the Sage sales report that drives the targets
+// is 2-4 days behind). Packing's order lines are turned into the same per-product quantities as the sales history on the server
+// (getOrdersPace); the last 7 days are compared with a normal week — the average of the 4 most recent normal days of each weekday
+// before them (festive weeks skipped) — and with what the plan expects for those days.
+// Last year's festive weeks as a % of a normal Oct-Nov week (Veg + Pyroca invoiced sales, 2025): the week of 8 Dec 86%,
+// 15 Dec 43%, 22 Dec 37%, 29 Dec 38%, 5 Jan 76%, 12 Jan 91%. Suggested per week by the date it contains, so it works every year.
+const FESTIVE_SUGGEST_ = [["12-15",45],["12-22",40],["12-29",40],["01-05",75],["01-12",90]];
+const ORDERS_PACE_TTL_MS = 10*60*1000;
+let festiveEditOpen_ = false, festiveDetailOpen_ = false, festiveDraft_ = null, festiveSaving_ = false;
+let ordersPace_ = null, ordersPaceLoading_ = false, ordersPaceErr_ = "", ordersPaceAt_ = 0;
+function festiveSuggested_(){
+  const t = todaySA(), y = Number(t.slice(0,4)), m = Number(t.slice(5,7));
+  const decYear = m===1 ? y-1 : y; // in January the season started last December
+  return FESTIVE_SUGGEST_.map(([md,pct])=> ({week: mondayOf_((md.startsWith("01") ? decYear+1 : decYear)+"-"+md), pct}));
+}
+function festivePlanWeeks_(){ const fp = DATA.festivePlan; return (fp && Array.isArray(fp.weeks)) ? fp.weeks.slice().sort((a,b)=> String(a.week).localeCompare(String(b.week))) : []; }
+function festiveCardShown_(){
+  const t = todaySA(), m = Number(t.slice(5,7));
+  if(m===12 || m===1) return true;
+  return festivePlanWeeks_().some(w=> w.week >= isoAddDays_(t,-42) && w.week <= isoAddDays_(t,42));
+}
+function fmtWeek_(d){ return shortDayLabel(d); }
+// first Monday of the normal weeks the live check compares with: 5 non-festive weeks before the 7-day window
+function ordersPaceFrom_(){
+  const fw = festiveWeeks_(); let m = mondayOf_(isoAddDays_(todaySA(),-7)), got = 0, guard = 0;
+  while(got<5 && guard<26){ m = isoAddDays_(m,-7); guard++; if(!isFestiveDay_(fw, m)) got++; }
+  return m;
+}
+function loadOrdersPace_(force){
+  if(ordersPaceLoading_) return;
+  if(!force && ordersPace_ && Date.now()-ordersPaceAt_ < ORDERS_PACE_TTL_MS) return;
+  ordersPaceLoading_ = true; ordersPaceErr_ = "";
+  festiveRedraw_();
+  apiPost_({action:"getOrdersPace", from: ordersPaceFrom_()}, 30000).then(({res, result})=>{
+    if(res.ok && result && result.ok){ ordersPace_ = result; ordersPaceAt_ = Date.now(); }
+    else ordersPaceErr_ = (result && result.error) ? String(result.error) : "no answer from the server";
+  }).catch(e=>{ ordersPaceErr_ = (e && e.name==="AbortError") ? "no answer from the server" : String(e && e.message || e); })
+    .finally(()=>{ ordersPaceLoading_ = false; festiveRedraw_(); });
+}
+function ordersPaceStats_(){
+  const P = ordersPace_; if(!P || !Array.isArray(P.days)) return null;
+  const fw = festiveWeeks_(), today = P.today || todaySA(), from = P.from || "";
+  const by = {}; P.days.forEach(d=>{ by[d.date] = d; });
+  const dow = d=> new Date(d+"T00:00:00Z").getUTCDay();
+  const norm = {}; // weekday -> up to 4 normal days before the 7-day window
+  for(let d = isoAddDays_(today,-8); d >= from; d = isoAddDays_(d,-1)){
+    if(isFestiveDay_(fw, d)) continue;
+    const a = norm[dow(d)] || (norm[dow(d)] = []);
+    if(a.length<4) a.push(by[d] ? Number(by[d].total)||0 : 0);
+  }
+  const normalOf = d=>{ const a = norm[dow(d)]; return a && a.length ? a.reduce((x,y)=>x+y,0)/a.length : null; };
+  let act = 0, nor = 0, plan = 0;
+  const days = [];
+  for(let i=-13; i<=7; i++){
+    const d = isoAddDays_(today, i), o = by[d], n = normalOf(d), f = festiveDayFactor_(fw, d);
+    if(i>0 && !o) continue; // later days only when orders are already in
+    const total = o ? Number(o.total)||0 : 0;
+    // later days only have the orders placed so far, so a % of normal would mislead
+    days.push({date:d, orders: o ? o.orders : 0, total, normal:n, pct: (n>0 && i<=0) ? total/n : null, planPct:f, part: i===0 ? "today" : (i>0 ? "ahead" : "")});
+    if(i>=-7 && i<=-1 && n!==null){ act += total; nor += n; plan += n*f; }
+  }
+  if(!(nor>0)) return {days, pct:null, planPct:null, today};
+  return {days, pct: act/nor, planPct: plan/nor, today};
+}
+function festiveCard_(){
+  if(!festiveCardShown_()) return "";
+  const today = todaySA(), weeks = festivePlanWeeks_(), fp = DATA.festivePlan || null;
+  const on = weeks.some(w=> Number(w.pct)!==100);
+  const thisMon = mondayOf_(today);
+  const cur = weeks.find(w=> w.week===thisMon);
+  const ahead = weeks.filter(w=> w.week > thisMon).slice(0,5);
+  const factor = festiveFactor_(today);
+  let head;
+  if(on){
+    head = `🎄 <b>Festive plan is on.</b> ${cur ? `This week (from ${esc(fmtWeek_(cur.week))}): holdings at <b>${esc(String(cur.pct))}%</b> of normal.` : "This week is normal (not in the plan)."}`
+      + (Math.abs(factor - (cur ? cur.pct/100 : 1)) > 0.005 ? ` Today's targets use <b>${Math.round(factor*100)}%</b> (today and the next two days).` : "")
+      + (ahead.length ? ` Coming: ${ahead.map(w=> esc(fmtWeek_(w.week))+" "+esc(String(w.pct))+"%").join(" · ")}.` : "")
+      + ` Sales from festive weeks are left out of the averages, so targets return to normal straight after.`;
+  } else {
+    head = `🎄 <b>Festive plan is off.</b> Holding targets come from the last ${demandHistoryWindow()} days of sales, which show a drop (or a pick-up) only slowly and 2–4 days late. Suggested from last year: ${festiveSuggested_().map(w=> esc(fmtWeek_(w.week))+" "+w.pct+"%").join(" · ")}.`;
+  }
+  // live orders check
+  let live;
+  if(ordersPaceLoading_ && !ordersPace_) live = `<span class="helptext">⏳ Checking Packing's orders…</span>`;
+  else if(ordersPaceErr_ && !ordersPace_) live = `<span class="helptext">Couldn't check Packing's orders: ${esc(ordersPaceErr_)}</span>`;
+  else {
+    const s = ordersPaceStats_();
+    if(!s || s.pct===null) live = `<span class="helptext">Not enough order history in Packing to compare with a normal week yet.</span>`;
+    else {
+      const diff = s.pct - s.planPct, far = Math.abs(diff) > 0.12;
+      const t = s.days.find(d=> d.part==="today");
+      live = `📦 <b>Packing orders, last 7 days: ${Math.round(s.pct*100)}%</b> of a normal week` + (on ? ` · the plan expects ${Math.round(s.planPct*100)}%` : "") + "."
+        + (t && t.normal>0 ? ` <span class="helptext">Today so far: ${Math.round(t.total/t.normal*100)}% of a normal ${esc(new Date(today+"T00:00:00Z").toLocaleDateString("en-ZA",{weekday:"long",timeZone:"UTC"}))}.</span>` : "")
+        + (far ? ` <b style="color:var(--critical);">${diff>0 ? "Orders are running HIGHER than the plan" : "Orders are running LOWER than the plan"}${on ? " — check this week's %." : (diff<0 ? " — consider switching the festive plan on." : ".")}</b>` : "");
+    }
+  }
+  const details = (festiveDetailOpen_ && ordersPace_) ? (()=>{ const s = ordersPaceStats_(); if(!s) return ""; return `<div class="tablewrap" style="margin-top:8px;"><table>
+      <thead><tr><th>Delivery day</th><th class="num">Orders</th><th class="num">Quantity</th><th class="num">Normal for that weekday</th><th class="num">% of normal</th><th class="num">Plan</th></tr></thead>
+      <tbody>${s.days.slice().reverse().map(d=> `<tr${d.part==="today"?' style="font-weight:600;"':""}><td>${esc(shortDayLabel(d.date))}${d.part==="today" ? " (today, so far)" : (d.part==="ahead" ? " (orders already in)" : "")}</td>
+        <td class="num">${fmtNum(d.orders,0)}</td><td class="num">${fmtNum(d.total,0)}</td><td class="num">${d.normal!==null ? fmtNum(d.normal,0) : "—"}</td>
+        <td class="num">${d.pct!==null ? Math.round(d.pct*100)+"%" : "—"}</td><td class="num">${d.planPct!==1 ? Math.round(d.planPct*100)+"%" : "—"}</td></tr>`).join("")}</tbody></table></div>
+      <div class="helptext" style="margin-top:4px;">Quantity = Packing's Johannesburg order lines turned into base-product units through Item Setup, the same way the Sage sales history is (lines with no item code, mostly drinks, aren't counted). Normal = the average of the last 4 normal days of that weekday before the 7-day window (festive weeks skipped). Read at ${esc(new Date(ordersPaceAt_).toLocaleTimeString("en-ZA",{hour:"2-digit", minute:"2-digit", hour12:false, timeZone:"Africa/Johannesburg"}))}.</div>`; })() : "";
+  // editor
+  let editor = "";
+  if(festiveEditOpen_){
+    const dr = festiveDraft_ || [];
+    editor = `<div style="margin-top:10px;padding:10px;border:1px solid var(--line);border-radius:8px;background:var(--card,#fff);">
+      <div class="helptext" style="margin-bottom:6px;">Each week starts on a Monday. 100% = normal; below 100% lowers the holding targets for that week and leaves its sales out of the averages. An empty plan switches it off.</div>
+      <table><thead><tr><th>Week starting (Monday)</th><th class="num">% of normal</th><th></th></tr></thead><tbody>
+      ${dr.map((w,i)=> `<tr><td><input type="date" data-fest-week="${i}" value="${esc(w.week)}"> <span class="helptext">${w.week && mondayOf_(w.week)!==w.week ? "→ moved to Monday "+esc(mondayOf_(w.week)) : ""}</span></td>
+        <td class="num"><input type="number" min="0" max="200" step="5" style="width:80px;" data-fest-pct="${i}" value="${esc(String(w.pct))}"></td>
+        <td><button class="btn small" data-fest-del="${i}" title="Remove this week">✕</button></td></tr>`).join("") || `<tr><td colspan="3" class="empty">No weeks — saving switches the festive plan off.</td></tr>`}
+      </tbody></table>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+        <button class="btn small" id="festAdd">+ Add week</button>
+        <button class="btn small" id="festSuggest">Use last year's numbers</button>
+        <span style="flex:1"></span>
+        <button class="btn small" id="festCancel">Cancel</button>
+        <button class="btn small primary" id="festSave" ${festiveSaving_?"disabled":""}>${festiveSaving_ ? "Saving…" : "Save plan"}</button>
+      </div></div>`;
+  }
+  return `<div class="banner ${on ? "info" : "warn"}" id="festiveCard"><div style="flex:1;min-width:240px;">
+      <div>${head}</div>
+      <div style="margin-top:6px;">${live}</div>
+      ${fp && fp.by ? `<div class="helptext" style="margin-top:4px;">Plan last saved by ${esc(fp.by)}${fp.at ? ", "+esc(String(fp.at).slice(0,16)) : ""}.</div>` : ""}
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px;">
+        ${!on && !festiveEditOpen_ ? `<button class="btn small primary" id="festSwitchOn" ${festiveSaving_?"disabled":""}>${festiveSaving_ ? "Saving…" : "Switch on with last year's numbers"}</button>` : ""}
+        ${!festiveEditOpen_ ? `<button class="btn small" id="festEdit">${on ? "Change the plan" : "Change the numbers first"}</button>` : ""}
+        <button class="btn small" id="festDetail" ${ordersPace_ ? "" : "disabled"}>${festiveDetailOpen_ ? "Hide orders by day" : "Orders by day"}</button>
+        <button class="btn small" id="festRefresh" ${ordersPaceLoading_ ? "disabled" : ""} title="Read Packing's orders again">${ordersPaceLoading_ ? "⏳ Checking…" : "↻ Check orders again"}</button>
+      </div>
+      ${details}${editor}
+    </div></div>`;
+}
+function festiveRedraw_(){
+  const el = document.getElementById("festiveCard");
+  if(!el || currentTab!=="shoppinglist") return;
+  el.outerHTML = festiveCard_();
+  bindFestive_();
+}
+function festiveSave_(weeks){
+  if(festiveSaving_) return;
+  const clean = [];
+  for(const w of weeks){
+    const week = mondayOf_(w.week || ""), pct = Number(w.pct);
+    if(!w.week || !/^\d{4}-\d{2}-\d{2}$/.test(String(w.week))){ toast("Every week needs a date."); return; }
+    if(w.pct==="" || !isFinite(pct) || pct<0 || pct>200){ toast("The % for the week of "+week+" must be between 0 and 200."); return; }
+    if(clean.some(c=> c.week===week)){ toast("The week of "+week+" is in the plan twice."); return; }
+    clean.push({week, pct: Math.round(pct)});
+  }
+  clean.sort((a,b)=> a.week.localeCompare(b.week));
+  festiveSaving_ = true; festiveRedraw_();
+  persistPurchaseAction({action:"saveFestivePlan", weeks: clean}, clean.length ? "Festive plan saved — holding targets updated" : "Festive plan switched off", ()=>{
+    DATA.festivePlan = {weeks: clean, by: currentUser && currentUser.name || "", at: new Date().toLocaleString("sv-SE",{timeZone:"Africa/Johannesburg"}).slice(0,16)};
+    festiveEditOpen_ = false; festiveDraft_ = null;
+  }).finally(()=>{ festiveSaving_ = false; render(); });
+}
+function bindFestive_(){
+  const on = (id, fn)=>{ const b = document.getElementById(id); if(b) b.addEventListener("click", fn); };
+  on("festSwitchOn", ()=> festiveSave_(festiveSuggested_()));
+  on("festEdit", ()=>{ festiveEditOpen_ = true; const w = festivePlanWeeks_(); festiveDraft_ = (w.length ? w : festiveSuggested_()).map(x=> ({week:x.week, pct:x.pct})); festiveRedraw_(); });
+  on("festCancel", ()=>{ festiveEditOpen_ = false; festiveDraft_ = null; festiveRedraw_(); });
+  on("festSuggest", ()=>{ festiveDraft_ = festiveSuggested_(); festiveRedraw_(); });
+  on("festAdd", ()=>{ const dr = festiveDraft_ || (festiveDraft_ = []); const last = dr.length ? dr[dr.length-1].week : mondayOf_(todaySA()); dr.push({week: dr.length ? isoAddDays_(mondayOf_(last),7) : last, pct:100}); festiveRedraw_(); });
+  on("festSave", ()=> festiveSave_(festiveDraft_ || []));
+  on("festDetail", ()=>{ festiveDetailOpen_ = !festiveDetailOpen_; festiveRedraw_(); });
+  on("festRefresh", ()=> loadOrdersPace_(true));
+  document.querySelectorAll("[data-fest-week]").forEach(el=> el.addEventListener("change", ()=>{ const i = Number(el.dataset.festWeek); if(festiveDraft_ && festiveDraft_[i]){ festiveDraft_[i].week = el.value ? mondayOf_(el.value) : ""; festiveRedraw_(); } }));
+  document.querySelectorAll("[data-fest-pct]").forEach(el=> el.addEventListener("input", ()=>{ const i = Number(el.dataset.festPct); if(festiveDraft_ && festiveDraft_[i]) festiveDraft_[i].pct = el.value; }));
+  document.querySelectorAll("[data-fest-del]").forEach(el=> el.addEventListener("click", ()=>{ const i = Number(el.dataset.festDel); if(festiveDraft_){ festiveDraft_.splice(i,1); festiveRedraw_(); } }));
+}
+
 function renderShoppingList(){
   const today = todaySA();
   const hiddenCats = hiddenCategorySet();
@@ -4063,6 +4274,7 @@ function renderShoppingList(){
     </div>
     ${(()=>{ const sc = stockCountCoverage_(); return sc.complete ? "" : `<div class="banner critical">⚠ Last night's stock take (${esc(shortDayLabel(sc.since))}) is incomplete — ${sc.missing.length} of ${sc.total} items were not counted: ${sc.missing.slice(0,10).map(m=>esc(m.baseProduct)).join(", ")}${sc.missing.length>10?" and "+(sc.missing.length-10)+" more":""}. They show an OLDER count, so their status and suggested buy may be wrong. <button class="btn small" data-goto-tab="stocktake">Open Stock Take →</button></div>`; })()}
     ${weekendMode ? `<div class="banner info"><div style="flex:1;min-width:240px;">🗓 <b>Weekend cover is on.</b> Today's holding targets are raised where needed so the stock lasts until Monday's delivery arrives — nobody buys on Sunday and Monday is the biggest sales day. The 🗓 marks a raised target; <b>Monday at risk</b> counts products that will still be short after what is already coming in today.</div></div>` : ""}
+    ${festiveCard_()}
     ${noStockTakesYet ? `<div class="banner warn">No stock takes recorded yet — log today's counts in Stock Take, then this list will show what needs buying.</div>` : ""}
     <div class="cardrow">
       ${statBlock("Critical","Critical",counts["Critical"],"var(--critical)")}
@@ -8279,6 +8491,7 @@ function wireTabEvents(){
     { const b1 = document.getElementById("slShareImages"); if(b1) b1.addEventListener("click", ()=> shoppingShare_("images", b1));
       const b2 = document.getElementById("slSharePdf"); if(b2) b2.addEventListener("click", ()=> shoppingShare_("pdf", b2));
       const b3 = document.getElementById("slMorningWa"); if(b3) b3.addEventListener("click", ()=> morningWaOpen_()); }
+    bindFestive_(); if(festiveCardShown_()) loadOrdersPace_(false); // festive plan card + live orders check (15 Dec 2026)
     const shoppingSearchInput = document.getElementById("shoppingSearchInput");
     if(shoppingSearchInput){
       shoppingSearchInput.addEventListener("input", (e)=>{
