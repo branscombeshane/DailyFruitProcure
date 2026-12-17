@@ -384,12 +384,19 @@
   }
 /* Receiving: count + weigh (17 Dec 2026, Shane: "my guys in receiving ... needs to be as simple as possible", "layout is cramped") */
 .rw-wrap{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;}
-.rw-box{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;}
+.rw-box{display:flex;flex-direction:column;gap:6px;}
+.rw-boxes{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;}
+.rw-row{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;}
+.rw-actions .buyrow{flex-wrap:nowrap !important;}
+.rw-actions .btn{font-size:14px !important;padding:8px 14px !important;white-space:nowrap;}
+@media (min-width:1200px){ .rw-cell{min-width:600px;} .rw-row,.rw-wrap,.rw-boxes{flex-wrap:nowrap;} .rw-wrap{min-width:335px;flex:none;} .rw-lab{white-space:nowrap;} .rw-lab input{width:84px;} .rw-actions{padding-top:22px;} }
 .rw-lab{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--ink,inherit);}
 .rw-in{display:flex;align-items:center;gap:6px;font-weight:400;}
 .rw-lab input{width:96px;font-size:17px;padding:8px 10px;}
-.rw-note{flex-basis:100%;margin-top:-6px;}
+.rw-note{margin-top:0;}
 .rw-note a{font-weight:600;}
+.rw-lab.rw-wide input,.rw-lab.rw-wide select{width:230px;font-size:15px;padding:8px 10px;}
+.rw-noorder{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap;}
 </style>
 </head>
 <body>
@@ -609,6 +616,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.17d  — Receiving layout: on a computer screen each pending line is one row (how many | weight of 1 | Received), with bigger buttons; the category sits under the product name and who ordered it under the date, so the table has room. Tablets still stack the boxes. "Log stock with no order on file" uses the same boxes in one line: What came in? | From which supplier? | How many? | Weight of 1 | Log.
 //  v2026.12.17c  — Receiving made simpler: each line asks "How many boxes?" and "Weight of 1 box" in two big boxes; the kg printed on the box stays hidden (it is the normal size) unless the product has none or someone taps "different size?". If a box weighs far more or less than normal (a 10kg crate of avos), the app asks once for the kg printed on it. Pick lists everywhere (products, items, categories, agents): tapping a filled box shows the full list again instead of only its own name. Standard weights now come from Item Setup: the conversion factor of the item sold per KG under each Base Product (AVO2KG - Avo - KG = 3.5 for Avo - BOX, Tomato Romanita KG = 7.2, Banana 17). Change a weight in Item Setup and Receiving and Market vs Receiving use it. Product Setup > Standard weights shows where each figure comes from, what the market statement and the scale say, and lets you type a weight only for the few products with no KG item (Eggs, Frozen Chips, Lettuce Mixed, Mushrooms, Green beans cut). Needs the new server.
 //  v2026.12.17b  — Receiving weights. Receiving counts the packs, types the kg printed on each pack (filled in from what the product usually comes in; change it for e.g. a 10kg crate of avos instead of the usual box) and must weigh at least one pack of every delivery. Packs of another weight are converted with the product's standard weight (45 crates x 10kg / 3.5kg = 128.6 avo boxes), so stock, costs and Market vs Receiving stay in boxes. Products bought by the kg are weighed as before. Product Setup > Standard weights: one kg figure per product (suggestions from the market mapping) and what the scale actually says each pack weighs, flagged when it is more than 5% off. Market vs Receiving works out a market pack of 1kg or more from its weight once the product has a standard weight. Needs the new server.
 //  v2026.12.17a  — Market Product Mapping: map a product and pack once. A new variety, grade, size or mark of a product and pack already mapped is mapped automatically (at JHB the variety decides where it matters, e.g. apples, grapes, onions, potatoes), so those statement lines no longer drop out of Market vs Receiving. The pack size comes from the statement where it says it (BOX / BAG products count 1 per pack, PACK / PUNNET / EACH products the number on the line, KG products the pack weight). Tiles: Needs mapping / Mapped automatically / Sizes to check / All. "Sizes to check" lists typed sizes that differ from the statement (Use the statement's size, or Mine is right) and products where Receiving books the same multiple of the statement every day. Market vs Receiving shows that warning too, and Market Statements marks automatic mappings "auto". Needs the new server.
@@ -682,7 +690,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.17c";
+const APP_VERSION = "v2026.12.17d";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -5174,12 +5182,10 @@ function renderReceiving(){
       </div>` : ""}` : `<span class="helptext">Awaiting confirmation</span>`;
     return manage ? `
     <tr data-receive-row="${esc(p.id||"")}">
-      <td>${esc(p.baseProduct)}</td>
-      <td>${esc(categoryFor(p.baseProduct)||"—")}</td>
-      <td class="helptext">${esc(p.date||"—")}${overdue ? ` ${chip("overdue","warn")}` : ""}</td>
-      <td>${esc(p.supplier||"—")}${p.agent ? ` <span class="helptext">· ${esc(p.agent)}</span>` : ""} ${driverChip_(p)}</td>
-      <td>${esc(p.loggedBy||"—")}${p.loggedTime ? ` <span class="helptext">${esc(fmtTime(p.loggedTime))}</span>` : ""}</td>
-      <td><div class="rw-wrap">${receiveQtyHtml_(p.baseProduct, "")}${receiveWeightFieldsHtml_({baseProduct:p.baseProduct})}</div><div style="margin-top:10px;">${actionsCell}</div></td>
+      <td><b>${esc(p.baseProduct)}</b><div class="helptext">${esc(categoryFor(p.baseProduct)||"")}</div></td>
+      <td class="helptext">${esc(p.date||"—")}${overdue ? ` ${chip("overdue","warn")}` : ""}<div>by ${esc(p.loggedBy||"—")}${p.loggedTime ? ` ${esc(fmtTime(p.loggedTime))}` : ""}</div></td>
+      <td>${esc(p.supplier||"—")}${p.agent ? ` <span class="helptext">· ${esc(p.agent)}</span>` : ""}<div>${driverChip_(p)}</div></td>
+      <td class="rw-cell"><div class="rw-row"><div class="rw-wrap">${receiveQtyHtml_(p.baseProduct, "")}${receiveWeightFieldsHtml_({baseProduct:p.baseProduct})}</div><div class="rw-actions">${actionsCell}</div></div></td>
     </tr>` : `
     <tr>
       <td>${esc(p.baseProduct)}</td>
@@ -5248,14 +5254,16 @@ function renderReceiving(){
     </div>
     ${manage ? `
     <div class="card">
-      <div class="cardhead"><div><h3>Log stock with no order on file</h3><div class="desc">Stock showed up but procurement never logged an order for it? Count it and record it here directly — it's tracked as received immediately, same as anything confirmed above. Procurement adds its price afterwards.</div></div></div>
+      <div class="cardhead"><div><h3>Log stock with no order on file</h3><div class="desc">Stock arrived but there's no order for it below? Log it here. Procurement adds the price afterwards.</div></div></div>
       <div class="cardbody">
-        <div class="formgrid">
-          <div class="field"><label>Base product</label><input type="text" id="directReceiveBase" list="baseProductsDL"></div>
-          <div class="field"><label id="directReceiveQtyLabel">How many?</label><input type="number" step="0.01" min="0" inputmode="decimal" id="directReceiveQty" placeholder="count (kg for KG products)"></div>
-          <div class="field" id="directReceiveWeights" style="display:none;grid-column:span 2;"></div>
-          <div class="field" id="directReceiveSupplierWrap"><label>Supplier*</label>${supplierPickerHtml_("", {block:true, style:"width:100%;"})}</div>
-          <div><button class="btn primary" id="logDirectReceipt">+ Log received stock</button></div>
+        <div class="rw-noorder">
+          <div class="rw-lab rw-wide"><span>What came in?</span><input type="text" id="directReceiveBase" list="baseProductsDL" placeholder="Base product"></div>
+          <div class="rw-lab rw-wide" id="directReceiveSupplierWrap"><span>From which supplier?</span>${supplierPickerHtml_("", {block:true, style:"width:100%;"})}</div>
+          <div class="rw-wrap">
+            <label class="rw-lab"><span id="directReceiveQtyLabel">How many?</span><span class="rw-in"><input type="number" step="0.01" min="0" inputmode="decimal" id="directReceiveQty" placeholder="count"></span></label>
+            <div id="directReceiveWeights" style="display:none;"></div>
+          </div>
+          <div class="rw-actions"><button class="btn primary" id="logDirectReceipt">+ Log received stock</button></div>
         </div>
       </div>
     </div>
@@ -5266,8 +5274,8 @@ function renderReceiving(){
       <div class="cardhead"><div><h3>Pending delivery</h3><div class="desc">${search ? `${pendingShown.length} of ${pending.length}` : pending.length} order(s) awaiting confirmation, oldest first.</div></div></div>
       <div class="cardbody" style="padding:0;">
         <div class="tablewrap" style="border:none;border-radius:0;"><table>
-          <thead><tr><th>Base product</th><th>Category</th><th>Ordered</th><th>Supplier</th><th>Ordered by</th>${manage?`<th title="Count them, then put 1 on the scale">Count and weigh</th>`:"<th>Status</th>"}</tr></thead>
-          <tbody>${pendingRows || (search ? `<tr><td colspan="${manage?6:5}" class="empty">No pending deliveries match "${esc(receivingSearch)}".</td></tr>` : `<tr><td colspan="${manage?6:5}" class="empty">Nothing outstanding — everything logged so far has been confirmed received.</td></tr>`)}</tbody>
+          <thead><tr>${manage?`<th>Base product</th><th>Ordered</th><th>Supplier</th><th title="Count them, then put 1 on the scale">Count and weigh</th>`:"<th>Base product</th><th>Category</th><th>Ordered</th><th>Supplier</th><th>Ordered by</th><th>Status</th>"}</tr></thead>
+          <tbody>${pendingRows || (search ? `<tr><td colspan="${manage?4:6}" class="empty">No pending deliveries match "${esc(receivingSearch)}".</td></tr>` : `<tr><td colspan="${manage?4:6}" class="empty">Nothing outstanding — everything logged so far has been confirmed received.</td></tr>`)}</tbody>
         </table></div>
       </div>
     </div>` : ""}
@@ -7576,15 +7584,15 @@ function receiveQtyHtml_(bp, value){
 // product has no normal size, the line is already in another size, or someone taps "different size?".
 function receiveWeightFieldsHtml_(p){
   const bp = p.baseProduct||"";
-  if(isKgProduct_(bp)) return `<div class="helptext rw-note" style="margin-top:0;">bought by the kg: weigh it all and type the kg</div>`;
+  if(isKgProduct_(bp)) return ""; // "How many kg?" says it all
   const u = rwUnit_(bp), std = productUnitKg_(bp), noLabel = noLabelProduct_(bp);
   const kgVal = (p.packKg!==undefined && p.packKg!=="" && p.packKg!==null) ? p.packKg : (Number(p.packSize)>0 && hasPack_(p) ? p.packSize : labelKgDefault_(bp));
   const showSize = !noLabel && bp && (!(std>0) || (Number(kgVal)>0 && Math.abs(Number(kgVal)-std)>0.0005));
   const per = Number(p.weighedKg)>0 ? Math.round(Number(p.weighedKg)/(Number(p.weighedPacks)||1)*1000)/1000 : "";
-  return `<div class="rw-box">
+  return `<div class="rw-box"><div class="rw-boxes">
     <label class="rw-lab">Weight of 1 ${esc(u)}<span class="rw-in"><input type="number" step="any" min="0" inputmode="decimal" class="receive-wkg" value="${esc(per)}" placeholder="scale"> kg</span></label>
     <input type="hidden" class="receive-wpacks" value="1">
-    <div class="rw-size" ${showSize ? "" : "hidden"}><label class="rw-lab">kg printed on the ${esc(u)}<span class="rw-in"><input type="number" step="any" min="0" inputmode="decimal" class="receive-packkg" value="${esc(kgVal)}" placeholder="kg"> kg</span></label></div>
+    <div class="rw-size" ${showSize ? "" : "hidden"}><label class="rw-lab">kg printed on the ${esc(u)}<span class="rw-in"><input type="number" step="any" min="0" inputmode="decimal" class="receive-packkg" value="${esc(kgVal)}" placeholder="kg"> kg</span></label></div></div>
     ${std>0 && !showSize && !noLabel ? `<div class="helptext rw-note">a normal ${esc(u)} is ${esc(fmtNum(std, std%1?2:0))}kg · <a href="#" data-rw-diff>different size?</a></div>` : ""}
   </div>`;
 }
@@ -9557,6 +9565,7 @@ function wireTabEvents(){
       box.style.display = (!known || isKgProduct_(bp)) ? "none" : "";
       box.innerHTML = known ? receiveWeightFieldsHtml_({baseProduct:bp}) : "";
       const lab = document.getElementById("directReceiveQtyLabel"); if(lab) lab.textContent = !known ? "How many?" : isKgProduct_(bp) ? "How many kg?" : "How many "+rwUnits_(bp)+"?";
+      const qi = document.getElementById("directReceiveQty"); if(qi) qi.placeholder = known && isKgProduct_(bp) ? "kg" : "count";
     }));
     if(directReceiptBtn){
       directReceiptBtn.addEventListener("click", ()=>{
