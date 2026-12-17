@@ -600,6 +600,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.17a  — Market Product Mapping: map a product and pack once. A new variety, grade, size or mark of a product and pack already mapped is mapped automatically (at JHB the variety decides where it matters, e.g. apples, grapes, onions, potatoes), so those statement lines no longer drop out of Market vs Receiving. The pack size comes from the statement where it says it (BOX / BAG products count 1 per pack, PACK / PUNNET / EACH products the number on the line, KG products the pack weight). Tiles: Needs mapping / Mapped automatically / Sizes to check / All. "Sizes to check" lists typed sizes that differ from the statement (Use the statement's size, or Mine is right) and products where Receiving books the same multiple of the statement every day. Market vs Receiving shows that warning too, and Market Statements marks automatic mappings "auto". Needs the new server.
 //  v2026.12.15a  — Festive plan on the Shopping List. Over the festive weeks the holding targets are lowered to a % of normal per week (suggested from last year's sales: 15 Dec week 45%, 22 Dec 40%, 29 Dec 40%, 5 Jan 75%, 12 Jan 90%; the owner or procurement can change them), and the sales of those weeks are left out of the averages, so in January the targets go straight back to normal instead of staying low into February. A live check reads Packing's orders (in within minutes, where the Sage sales report is 2-4 days late) and shows the last 7 days as a % of a normal week, against what the plan expects, with the orders by day. Needs the new server.
 //  v2026.12.11c  — Price Export: the prices a push or price-file download sends are now recorded on the server for that day only. They used to be saved as the whole price list, which the server refuses if anyone else saved anything while the push ran, and 10 Dec's 224 prices were lost that way (the day then showed "never reached Sage"). Also fixes the "never reached Sage" banner, which spread every item into its own column. Needs the new server.
 //  v2026.12.11b  — Removed the Blendid tab from Receiving again (added in v2026.12.11a): Blendid books in its deliveries on its own computer with its own login, on ops.blendid.co.za. Receiving is back to how it was in v2026.12.10c.
@@ -670,7 +671,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.15a";
+const APP_VERSION = "v2026.12.17a";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -870,7 +871,7 @@ let blankRemovalRunning = false; // the "remove blank lines" loop re-renders bet
 // Pack size calculator on Market Product Mapping (v2026.10.26b). Kept at module level because this page re-renders on
 // every search keystroke / toggle, which would otherwise wipe what was typed.
 let mpCalc = {open:false, a:"", b:"", c:"", qty:"", price:""};
-let marketMappingOnlyUnmapped = true;
+let marketMappingView = "need"; // Market Product Mapping tile filter (17 Dec 2026): need | auto | check | all
 let marketMappingShowIgnored = false; // show raw commodities Shane has removed from the mapping list (with a Restore button) instead of hiding them
 
 // NAV lists every individual page (the Users page ticks pages from this list, and TABS/ROLE_TABS/access all work per page).
@@ -1800,6 +1801,9 @@ function renderMarketAudit(){
       <div class="field" style="min-width:170px;"><label>Period</label>${sel("maPeriodSel",[["7","Last 7 days"],["14","Last 14 days"],["30","Last 30 days"],["all","Everything imported"]],maPeriod)}</div>
       <span class="helptext">${c.dates.length ? c.dates.length+" statement day"+(c.dates.length===1?"":"s")+" in view ("+esc(c.dates[0])+(c.dates.length>1?" to "+esc(c.dates[c.dates.length-1]):"")+"). " : "No market statements in this period. "}Quantities are statement packs × the pack size in Market Product Mapping (or its optional Receiving pack, when Receiving counts the product differently from how it is priced), compared with all receipts of that product on the statement date.</span></div></div>
     ${tiles}
+     ${(()=>{ // 17 Dec 2026: off by the same factor every day = a size problem, not missing stock (mmRatioFlags_)
+       const fl = mmRatioFlags_(); if(!fl.length) return "";
+       return `<div class="banner warn"><div>⚠ Probably a size problem, not missing stock — over the last 30 days Receiving books about the same multiple of the statement every day for: ${fl.map(f=> `<b>${esc(f.baseProduct)}</b> ×${esc(fmtNum(f.ratio, f.ratio<10?2:0))}`).join(" · ")}. Check the pack size in Market Product Mapping, or the unit Receiving books in.${userCanAccessTab(currentUser, "marketmapping") ? ` <button class="btn small" data-goto-tab="marketmapping">Market Product Mapping →</button>` : ""}</div></div>`; })()}
     <div class="card"><div class="cardhead"><div><h3>By day</h3><div class="desc">Red = at least one product received short that day.</div></div></div><div class="cardbody">${byDay || '<span class="helptext">Nothing to show.</span>'}</div></div>
     ${prodRows.length ? `<div class="card"><div class="cardhead"><div><h3>Products short most often</h3><div class="desc">Over the period shown. Click a product to see its days.</div></div></div><div class="cardbody" style="padding:0;"><div class="tablewrap" style="border:none;border-radius:0;"><table><thead><tr><th>Product</th><th class="num">Days short</th><th class="num">Of days bought</th><th class="num">Units short</th><th class="num">Value short</th></tr></thead><tbody>${prodRows.map(p=>`<tr data-ma-product="${esc(p.baseProduct)}" style="cursor:pointer;"><td>${esc(p.baseProduct)}</td><td class="num">${p.shortDays}</td><td class="num">${p.days}</td><td class="num">${fmtNum(p.shortUnits, p.shortUnits%1?2:0)}</td><td class="num" style="color:var(--critical);font-weight:600;">${money(Math.round(p.shortRand))}</td></tr>`).join("")}</tbody></table></div></div></div>` : ""}
     ${unmappedCard}
@@ -7356,10 +7360,147 @@ function marketMapKey(market, raw){ return (market||"Unknown market") + "::" + r
 // in the one number Item Setup was never asked to hold — how big THIS particular market pack is in that
 // unit — since the same Base Product can (and does) show up in more than one pack size across raw
 // commodity variants, so the number has to live per-mapping, not on the Base Product itself.
+// AUTOMATIC MAPPING (Shane, 17 Dec 2026: "the market packages stock in so many different ways I'm finding it difficult to get the
+// sizes to match ... I need to make sure what is on the market statement is received at the factory"). The market writes the
+// variety, grade, size, count and mark into every line, so one product turned into dozens of raw lines, each mapped by hand (582
+// raw lines = 221 product + pack combinations). Now:
+//  1. A raw line with no mapping of its own takes the Base Product of the lines already mapped with the SAME PRODUCT AND PACK
+//     (at JHB the same variety first: apples, grapes, onions and potatoes go by variety) - only when they all agree; otherwise it
+//     stays "needs mapping" with the choices shown. All removed -> removed too.
+//  2. Its size comes from the statement where the statement says it, decided by how the Base Product is counted (the end of its
+//     name): BOX / BAG / BUNCH = 1 per market pack; PACK / PUNNET / EACH = the count on the line (punnets per tray, melons per bin);
+//     KG = the pack weight (x the count for small packs). A mapped line with the same pack AND count wins over the rule (tomatoes
+//     priced per 1kg packet keep 1/6 box). This rule agreed with 367 of the 395 JHB sizes typed by hand.
+//  3. A typed size that disagrees with the statement is flagged on the mapping page (sizeChecked = "mine is right").
+// A line's own typed mapping always wins. MIRRORED on the server (procure/market/mapping.ts, Base Product only): change both.
+function mmParse_(market, raw){
+  const mk = market || "Unknown market";
+  const s = String(raw==null?"":raw).trim();
+  if(s.includes(",")){ // JHB: PRODUCT,PACK,VARIETY,CLASS,SIZE,COUNT,MARK
+    const f = s.split(",").map(x=>x.trim());
+    const pack = f[1]||"";
+    const m = pack.match(/^([0-9]+(?:\.[0-9]+)?)\s*(KG|G)\b/i);
+    const fam = mk+"::"+(f[0]||"")+","+pack;
+    return {fam, variety: fam+","+(f[2]||""), packKg: m ? Number(m[1])*(m[2].toUpperCase()==="G" ? 0.001 : 1) : null,
+      count: /^\d+$/.test(f[5]||"") && Number(f[5])>0 ? Number(f[5]) : null};
+  }
+  // Tshwane: CODE [size/class] PACK [grade] NAME - the code already carries the variety (PPGR / PPRE / PPYE); no count on the line
+  const t = s.split(/\s+/);
+  const pack = t.slice(1).find(x=> /^[A-Z]+[0-9]+(\.[0-9]+)?$/i.test(x)) || "";
+  const fam = mk+"::"+(t[0]||"")+" "+pack;
+  return {fam, variety: fam, packKg: null, count: null};
+}
+function mmUnit_(bp){ const s = String(bp||""); const i = s.lastIndexOf(" - "); return i<0 ? "" : s.slice(i+3).trim().toUpperCase(); }
+function mmTrim_(n){ return Number(Number(n).toFixed(6)); }
+// What the statement says one market pack is, in the Base Product's own unit - or null when the statement doesn't say.
+function mmRuleSize_(p, bp){
+  const u = mmUnit_(bp); if(!u || !p) return null;
+  if(/^(BOX|BAG|BUNCH)\b/.test(u) || /\bBOX$/.test(u)) return {n:1, why:"1 market pack = 1 "+u.toLowerCase()};
+  if(/^(PACK|PUNNET)\b/.test(u) || /\bPACK$/.test(u) || u==="EACH")
+    return p.count ? {n:p.count, why:p.count+" per market pack (the count on the statement)"} : null;
+  if(u==="KG" || /\bKG$/.test(u)){
+    if(!(p.packKg>0)) return null;
+    if(p.packKg<2 && p.count) return {n:mmTrim_(p.packKg*p.count), why:p.count+" × "+mmTrim_(p.packKg)+"kg on the statement"};
+    return {n:mmTrim_(p.packKg), why:mmTrim_(p.packKg)+"kg pack on the statement"};
+  }
+  return null;
+}
+function mmNum_(v){ return v!=null && v!=="" && isFinite(Number(v)) && Number(v)>0 ? Number(v) : null; }
+function mmShort_(key){ const raw = String(key).slice(String(key).indexOf("::")+2); return describeRawCommodity(raw)+" — "+raw; }
+let mmCache_ = null;
+// Returns key ("<MARKET>::<raw>") -> the mapping a raw line actually uses: its own typed row, or an automatic one
+// ({auto:"product"|"size", autoWhy, sizeWhy}). Every row also carries .rule (the statement's own size for its Base Product).
+// lookup.suggest = key -> Base Products its mapped siblings disagree between (needs a person).
 function marketProductMapLookup(){
-  const map = new Map();
-  (DATA.marketProductMap||[]).forEach(r=> r.rawCommodity && map.set(r.rawCommodity, r));
+  const rows = DATA.marketProductMap||[], lines = DATA.marketStatementLines||[];
+  const sig = rows.length+"|"+lines.length+"|"+rows.map(r=> [r.rawCommodity,r.baseProduct,r.packSize,r.receivePack,r.ignored,r.sizeChecked].join("~")).join("^");
+  if(mmCache_ && mmCache_.rows===rows && mmCache_.lines===lines && mmCache_.sig===sig) return mmCache_.map;
+  const own = new Map(), sibs = [];
+  rows.forEach(r=>{
+    if(!r.rawCommodity) return;
+    own.set(r.rawCommodity, r);
+    const k = String(r.rawCommodity), i = k.indexOf("::");
+    sibs.push({key:k, r, p: mmParse_(i<0 ? "Unknown market" : k.slice(0,i), i<0 ? k : k.slice(i+2))});
+  });
+  const byFam = new Map();
+  sibs.forEach(s=> (byFam.get(s.p.fam) || byFam.set(s.p.fam, []).get(s.p.fam)).push(s));
+  const keys = new Map(); // every raw line seen on a statement, plus every typed row
+  lines.forEach(l=>{ if(l.commodity){ const k = marketMapKey(l.market, l.commodity); if(!keys.has(k)) keys.set(k, {market:l.market||"Unknown market", raw:l.commodity}); } });
+  sibs.forEach(s=>{ if(!keys.has(s.key)){ const i = s.key.indexOf("::"); keys.set(s.key, {market: i<0 ? "Unknown market" : s.key.slice(0,i), raw: i<0 ? s.key : s.key.slice(i+2)}); } });
+  const mappedOf = list=> list.filter(s=> !isMapIgnored(s.r) && s.r.baseProduct);
+  const sizeFrom = (key, p, bp)=>{
+    const fam = mappedOf((byFam.get(p.fam)||[]).filter(s=> s.key!==key && s.r.baseProduct===bp && mmNum_(s.r.packSize)));
+    const agree = list=>{ const v = Array.from(new Set(list.map(s=> mmNum_(s.r.packSize)+"|"+(mmNum_(s.r.receivePack)||"")))); return v.length===1 ? list[0] : null; };
+    const same = agree(fam.filter(s=> s.p.count===p.count));
+    if(same) return {packSize: mmNum_(same.r.packSize), receivePack: mmNum_(same.r.receivePack), sizeWhy:"same pack and count as "+mmShort_(same.key)};
+    const rule = mmRuleSize_(p, bp);
+    if(rule) return {packSize: rule.n, receivePack: null, sizeWhy: rule.why};
+    const any = agree(fam);
+    if(any) return {packSize: mmNum_(any.r.packSize), receivePack: mmNum_(any.r.receivePack), sizeWhy:"same pack as "+mmShort_(any.key)};
+    return null;
+  };
+  const map = new Map(); map.suggest = new Map();
+  keys.forEach(({market, raw}, key)=>{
+    const p = mmParse_(market, raw);
+    const e = own.get(key);
+    if(e && isMapIgnored(e)){ map.set(key, e); return; }
+    if(e && e.baseProduct){
+      const out = Object.assign({}, e, {rule: mmRuleSize_(p, e.baseProduct)});
+      if(!mmNum_(e.packSize)){ const sz = sizeFrom(key, p, e.baseProduct); if(sz) Object.assign(out, sz, {auto:"size"}); }
+      map.set(key, out); return;
+    }
+    const fam = (byFam.get(p.fam)||[]).filter(s=> s.key!==key);
+    const bps = list=> Array.from(new Set(mappedOf(list).map(s=> s.r.baseProduct)));
+    const sv = bps(fam.filter(s=> s.p.variety===p.variety)), fv = bps(fam);
+    let bp = "", from = null;
+    if(sv.length===1){ bp = sv[0]; from = mappedOf(fam.filter(s=> s.p.variety===p.variety))[0]; }
+    else if(fv.length===1){ bp = fv[0]; from = mappedOf(fam)[0]; }
+    if(!bp){
+      if(!fv.length && fam.some(s=> isMapIgnored(s.r))){ map.set(key, {rawCommodity:key, baseProduct:"", ignored:"yes", auto:"product", autoWhy:"removed like the rest of this product and pack"}); return; }
+      if(fv.length>1) map.suggest.set(key, fv);
+      return;
+    }
+    const out = {rawCommodity:key, baseProduct:bp, packSize:null, receivePack:null, auto:"product", autoWhy:"same product and pack as "+mmShort_(from.key), rule: mmRuleSize_(p, bp)};
+    const sz = sizeFrom(key, p, bp); if(sz) Object.assign(out, sz);
+    map.set(key, out);
+  });
+  mmCache_ = {rows, lines, sig, map};
   return map;
+}
+// The size a typed mapping uses for the Market vs Receiving count (Receiving pack, else Pack size).
+function mmAuditSize_(m){ return mmNum_(m && m.receivePack) || mmNum_(m && m.packSize); }
+// Typed sizes that disagree with what the statement itself says, not yet marked "mine is right".
+function mmSizeChecks_(){
+  const look = marketProductMapLookup(), out = [];
+  look.forEach((m, key)=>{
+    if(!m || m.auto==="product" || isMapIgnored(m) || !m.baseProduct || !m.rule) return;
+    if(m.auto==="size") return; // the size is the rule's own (or a same-pack line's)
+    const mine = mmAuditSize_(m); if(!mine) return;
+    if(Math.abs(mine - m.rule.n) <= 1e-6*Math.max(1, m.rule.n)) return;
+    if(String(m.sizeChecked||"")===String(m.rule.n)) return;
+    out.push({key, m, mine, rule:m.rule});
+  });
+  return out;
+}
+// Products whose Market vs Receiving comparison is off by the SAME factor day after day (last 30 days): that is a size problem
+// (or Receiving booking in a different unit), not stock going missing. At least 3 days with both sides, the middle ratio outside
+// 0.8-1.25 and three quarters of the days within 20% of it.
+function mmRatioFlags_(){
+  let rows = [];
+  const keep = maPeriod; maPeriod = "30"; try{ rows = maCompute_().rows; }catch(e){ console.error("size check: market audit failed", e); } maPeriod = keep;
+  const by = new Map();
+  rows.forEach(r=>{ if(r.status==="pending" || !(r.market>0)) return; const got = (r.received||0)+(r.manual||0); if(!(got>0)) return;
+    (by.get(r.baseProduct) || by.set(r.baseProduct, []).get(r.baseProduct)).push(got/r.market); });
+  const out = [];
+  by.forEach((rs, bp)=>{
+    if(rs.length<3) return;
+    const s = rs.slice().sort((a,b)=>a-b), med = s[Math.floor(s.length/2)];
+    if(med>=0.8 && med<=1.25) return;
+    const near = rs.filter(x=> Math.abs(x/med-1)<=0.2).length;
+    if(near/rs.length < 0.75) return;
+    out.push({baseProduct:bp, ratio:med, days:rs.length});
+  });
+  return out.sort((a,b)=> a.baseProduct.localeCompare(b.baseProduct));
 }
 
 // First Item Setup row for a Base Product tells us what unit it's actually procured/costed in (e.g.
@@ -7509,6 +7650,7 @@ function renderMarketStatements(){
     else if(!baseProduct) productCell = `<span class="helptext">${esc(r.commodity)}</span> ${chip("unmapped","warn")}`;
     else if(!packSize) productCell = `${esc(baseProduct)} ${chip("no pack size","warn")}`;
     else productCell = esc(baseProduct);
+    if(baseProduct && !ignoredLine && mapping.auto) productCell += ` <span title="${esc(mapping.auto==="size" ? "Size taken from the statement: "+(mapping.sizeWhy||"") : "Mapped automatically: "+(mapping.autoWhy||""))}">${chip("auto","neutral")}</span>`;
     // the market's own wording (as printed on the statement) sits under the Base Product name — smaller and in the lighter text colour
     if(baseProduct && !ignoredLine && r.commodity) productCell += `<div class="helptext" style="font-size:11px;line-height:1.25;margin-top:1px;">${esc(r.commodity)}</div>`;
     const searchText = [baseProduct, r.commodity, r.agent, r.invoice, r.market].filter(Boolean).join(" ").toLowerCase();
@@ -8352,79 +8494,107 @@ function mpCalcCardHtml_(){
 function renderMarketMapping(){
   const baseProducts = distinctBaseProducts();
   const search = marketMappingSearch.trim().toLowerCase();
-  const mapLookup = marketProductMapLookup();
-  let commodities = distinctRawMarketCommodities();
-  // Removed ("ignored") commodities stay out of the list — and out of every "unmapped" count — unless
-  // "Show removed" is ticked, which lists ONLY them (each with a Restore button).
-  const ignoredOf = c => isMapIgnored(mapLookup.get(marketMapKey(c.market, c.commodity)));
-  const removedCount = distinctRawMarketCommodities().filter(ignoredOf).length;
-  commodities = marketMappingShowIgnored ? commodities.filter(ignoredOf) : commodities.filter(c=> !ignoredOf(c));
-  if(marketMappingOnlyUnmapped && !marketMappingShowIgnored) commodities = commodities.filter(c=> !(mapLookup.get(marketMapKey(c.market, c.commodity))||{}).baseProduct);
-  if(search) commodities = commodities.filter(c=> c.commodity.toLowerCase().includes(search) || describeRawCommodity(c.commodity).toLowerCase().includes(search) || (c.market||"").toLowerCase().includes(search));
-  commodities.sort((a,b)=> (a.market||"").localeCompare(b.market||"") || describeRawCommodity(a.commodity).localeCompare(describeRawCommodity(b.commodity)));
-
-  const allCommodities = distinctRawMarketCommodities();
-  const totalUnmapped = allCommodities.filter(c=> !ignoredOf(c) && !(mapLookup.get(marketMapKey(c.market, c.commodity))||{}).baseProduct).length;
-  const totalMissingPackSize = allCommodities.filter(c=>{
-    const m = mapLookup.get(marketMapKey(c.market, c.commodity));
-    return m && m.baseProduct && (m.packSize==null || m.packSize==="");
-  }).length;
-
-  const rows = commodities.map((c,i)=>{
+  const look = marketProductMapLookup();
+  const ownOf = key=> (DATA.marketProductMap||[]).find(r=> r.rawCommodity===key) || null;
+  const all = distinctRawMarketCommodities().map(c=>{
     const key = marketMapKey(c.market, c.commodity);
-    const m = mapLookup.get(key) || {};
-    const mappedProduct = m.baseProduct || "";
-    const packSize = m.packSize!=null ? m.packSize : "";
-    const receivePack = m.receivePack!=null ? m.receivePack : "";
-    const unit = mappedProduct ? procurementUnitForBaseProduct(mappedProduct) : "";
-    if(marketMappingShowIgnored){
-      return `
-    <tr>
-      <td>${chip(c.market||"—","neutral")}</td>
-      <td>${esc(describeRawCommodity(c.commodity))}<div class="helptext">${esc(c.commodity)}</div></td>
-      <td class="helptext">${c.count} line(s), last ${esc(c.lastDate||"—")}${c.lastUnitPrice!=null ? `, ${money(c.lastUnitPrice)}` : ""}</td>
-      <td colspan="2"><span class="helptext">Removed — not used</span> <button class="btn small" data-restore-mapkey="${esc(key)}">Restore</button></td>
-    </tr>`;
+    return Object.assign({}, c, {key, m: look.get(key) || null, own: ownOf(key)});
+  });
+  // Removed ("ignored") lines - typed, or automatic because the rest of that product and pack is removed - stay out of the list and
+  // every count unless "Show removed" is ticked, which lists ONLY them (each with a Restore button).
+  const isRemoved = c=> isMapIgnored(c.m);
+  const removedList = all.filter(isRemoved);
+  const live = all.filter(c=> !isRemoved(c));
+  const checks = mmSizeChecks_(), checkKeys = new Set(checks.map(x=>x.key));
+  const ratios = mmRatioFlags_(), ratioBps = new Set(ratios.map(x=>x.baseProduct));
+  const needOf = c=> !(c.m && c.m.baseProduct) || !mmNum_(c.m.packSize);
+  const autoOf = c=> !!(c.m && c.m.auto);
+  const checkOf = c=> checkKeys.has(c.key) || (c.m && ratioBps.has(c.m.baseProduct));
+  const counts = {need: live.filter(needOf).length, auto: live.filter(autoOf).length, check: live.filter(checkOf).length, all: live.length};
+  let list = marketMappingShowIgnored ? removedList : live;
+  if(!marketMappingShowIgnored){
+    if(marketMappingView==="need") list = list.filter(needOf);
+    else if(marketMappingView==="auto") list = list.filter(autoOf);
+    else if(marketMappingView==="check") list = list.filter(checkOf);
+  }
+  if(search) list = list.filter(c=> c.commodity.toLowerCase().includes(search) || describeRawCommodity(c.commodity).toLowerCase().includes(search) || (c.market||"").toLowerCase().includes(search) || String((c.m||{}).baseProduct||"").toLowerCase().includes(search));
+  list.sort((a,b)=> (a.market||"").localeCompare(b.market||"") || describeRawCommodity(a.commodity).localeCompare(describeRawCommodity(b.commodity)));
+
+  const rows = list.map((c,i)=>{
+    const key = c.key, m = c.m || {}, own = c.own || {};
+    const seen = `<td class="helptext">${c.count} line(s), last ${esc(c.lastDate||"—")}${c.lastUnitPrice!=null ? `, ${money(c.lastUnitPrice)}` : ""}</td>`;
+    const name = `<td>${esc(describeRawCommodity(c.commodity))}<div class="helptext">${esc(c.commodity)}</div></td>`;
+    if(marketMappingShowIgnored && own.rawCommodity && isMapIgnored(own)){
+      return `<tr><td>${chip(c.market||"—","neutral")}</td>${name}${seen}
+      <td colspan="4"><span class="helptext">Removed — not used</span> <button class="btn small" data-restore-mapkey="${esc(key)}">Restore</button></td></tr>`;
     }
+    // Removed automatically (every mapped line of this product and pack is removed): shown with the normal boxes, so typing a
+    // Base Product here maps it.
+    const autoRemovedNote = isMapIgnored(m) ? `<div class="helptext">${chip("removed automatically","neutral")} ${esc(m.autoWhy||"")}. Type a Base Product to use it.</div>` : "";
+    const typedBp = (!isMapIgnored(own) && own.baseProduct) || "";
+    const typedPs = own.packSize!=null ? own.packSize : "", typedRp = own.receivePack!=null ? own.receivePack : "";
+    const autoBp = m.auto==="product" ? m.baseProduct : "";
+    const autoSize = (m.auto==="product" || m.auto==="size") && mmNum_(m.packSize);
+    const bp = typedBp || autoBp;
+    const unit = bp ? procurementUnitForBaseProduct(bp) : "";
+    const sugg = look.suggest.get(key);
+    const bpNote = autoBp ? `<div class="helptext">${chip("automatic","good")} ${esc(m.autoWhy||"")}. Type a product to change it.</div>`
+      : (!typedBp && sugg ? `<div class="helptext">This pack is mapped to ${sugg.map(esc).join(" · ")} — pick the right one for this variety.</div>` : "");
+    const chk = checks.find(x=> x.key===key);
+    const chkHtml = chk ? `<div class="helptext" style="color:var(--critical);">The statement says <b>${esc(String(chk.rule.n))}</b> (${esc(chk.rule.why)}); ${mmNum_(own.receivePack) ? `the Receiving pack here is ${esc(String(mmTrim_(chk.mine)))}` : `you have ${esc(String(mmTrim_(chk.mine)))}`}.
+        <button class="btn small" data-mm-use="${esc(key)}" data-mm-n="${esc(String(chk.rule.n))}">Use ${esc(String(chk.rule.n))}</button>
+        <button class="btn small" data-mm-ok="${esc(key)}" data-mm-n="${esc(String(chk.rule.n))}">Mine is right</button></div>` : "";
+    const ratio = bp ? ratios.find(x=> x.baseProduct===bp) : null;
+    const ratioHtml = ratio ? `<div class="helptext" style="color:var(--critical);">Receiving books about ${esc(fmtNum(ratio.ratio, ratio.ratio<10?2:0))}× what the statement shows for ${esc(bp)} (${ratio.days} days)</div>` : "";
     return `
     <tr>
       <td>${chip(c.market||"—","neutral")}</td>
-      <td>${esc(describeRawCommodity(c.commodity))}<div class="helptext">${esc(c.commodity)}</div></td>
-      <td class="helptext">${c.count} line(s), last ${esc(c.lastDate||"—")}${c.lastUnitPrice!=null ? `, ${money(c.lastUnitPrice)}` : ""}</td>
-      <td><input class="rowinput" data-mapping-idx="${i}" data-mapkey="${esc(key)}" data-mapfield="baseProduct" list="baseProductsDL" value="${esc(mappedProduct)}" data-pristine="${esc(mappedProduct)}" placeholder="Not mapped yet"></td>
+      ${name}${seen}
+      <td><input class="rowinput" data-mapping-idx="${i}" data-mapkey="${esc(key)}" data-mapfield="baseProduct" list="baseProductsDL" value="${esc(typedBp)}" data-pristine="${esc(typedBp)}" placeholder="${esc(autoBp ? autoBp : "Not mapped yet")}">${bpNote}${autoRemovedNote}</td>
       <td>
-        <input class="rowinput num" data-mapping-idx="${i}" data-mapkey="${esc(key)}" data-mapfield="packSize" type="number" step="any" min="0" style="max-width:110px;" value="${esc(packSize)}" data-pristine="${esc(packSize)}" placeholder="e.g. 10">
-        ${mappedProduct ? `<div class="helptext">${unit ? `in ${esc(unit)}` : "set a procurement unit on this Base Product in Item Setup"}</div>` : `<div class="helptext">map a Base Product first</div>`}
+        <input class="rowinput num" data-mapping-idx="${i}" data-mapkey="${esc(key)}" data-mapfield="packSize" type="number" step="any" min="0" style="max-width:110px;" value="${esc(typedPs)}" data-pristine="${esc(typedPs)}" placeholder="${autoSize ? esc(String(mmTrim_(m.packSize))) : "e.g. 10"}">
+        ${autoSize ? `<div class="helptext">${chip("automatic","good")} ${esc(m.sizeWhy||"")}</div>` : ""}
+        ${bp ? `<div class="helptext">${unit ? `in ${esc(unit)}` : "set a procurement unit on this Base Product in Item Setup"}</div>` : `<div class="helptext">map a Base Product first</div>`}
+        ${chkHtml}${ratioHtml}
       </td>
       <td>
-        <input class="rowinput num" data-mapping-idx="${i}" data-mapkey="${esc(key)}" data-mapfield="receivePack" type="number" step="any" min="0" style="max-width:110px;" value="${esc(receivePack)}" data-pristine="${esc(receivePack)}" placeholder="same">
+        <input class="rowinput num" data-mapping-idx="${i}" data-mapkey="${esc(key)}" data-mapfield="receivePack" type="number" step="any" min="0" style="max-width:110px;" value="${esc(typedRp)}" data-pristine="${esc(typedRp)}" placeholder="${autoSize && mmNum_(m.receivePack) ? esc(String(mmTrim_(m.receivePack))) : "same"}">
       </td>
       <td><button class="delbtn" data-remove-mapkey="${esc(key)}" title="Remove — this one won't be used or mapped">✕</button></td>
     </tr>`;
   }).join("");
 
+  const tile = (view, label, n, color, sub)=> `<div class="stat" data-mm-view="${view}" style="cursor:pointer;${marketMappingView===view && !marketMappingShowIgnored ? "outline:2px solid var(--accent);" : ""}" title="Click to show these (click again to show everything)"><div class="label">${label}</div><div class="value" style="color:${n ? color : "inherit"};">${n}</div><div class="sub">${sub}</div></div>`;
+  const tiles = `<div class="cardrow">
+    ${tile("need", "Needs mapping", counts.need, "var(--warn)", "no product or no size yet")}
+    ${tile("auto", "Mapped automatically", counts.auto, "var(--good)", "worked out from the same product and pack")}
+    ${tile("check", "Sizes to check", counts.check, "var(--critical)", "size differs from the statement")}
+    ${tile("all", "All lines", counts.all, "inherit", removedList.length ? removedList.length+" removed not counted" : "seen on a statement")}
+  </div>`;
+  const ratioCard = ratios.length ? `<div class="banner warn">⚠ Market vs Receiving is off by the same amount day after day for: ${ratios.map(r=> `<b>${esc(r.baseProduct)}</b> (Receiving books about ${esc(fmtNum(r.ratio, r.ratio<10?2:0))}× the statement, ${r.days} days)`).join(" · ")}. That is a size problem — the pack size here, or Receiving booking in a different unit — not stock going missing.</div>` : "";
+  const emptyText = marketMappingShowIgnored ? "Nothing has been removed." : (marketMappingView==="need" ? "Nothing needs mapping." : marketMappingView==="check" ? "No sizes to check." : marketMappingView==="auto" ? "Nothing mapped automatically." : "No market statement data imported yet.");
+
   return `
     <div class="pagehead">
-      <div><h2>Market Product Mapping</h2><p>Links each market's raw commodity text to your real Base Products, so Market Statements (and, later, Purchase Costs) know what was actually bought. Two markets feed this today — JHB and Tshwane — mapped separately, since the same commodity name from a different market isn't the same mapping. Pack size is how many of the Base Product's own procurement unit (set in Item Setup) one of these raw packs actually is — e.g. Onions bought as "10KG POCKE" gets pack size 10, since Onions are held in kg — so the same Base Product bought as a pack one day and a box another can still be compared and costed on the same footing. A blank Base Product hasn't been mapped yet; a blank pack size just means Base qty/price can't be worked out for it yet — nothing uses either until both are set.</p></div>
+      <div><h2>Market Product Mapping</h2><p>Links each market's statement lines to your Base Products so Market vs Receiving can check that what was bought reached the factory. <b>You only map a product and pack once</b>: a new variety, grade, size or mark of a product and pack you have already mapped is mapped automatically (at JHB the variety decides when it matters — apples, grapes, onions, potatoes). <b>The size comes from the statement</b> where it says it: a BOX or BAG product counts 1 per market pack, a PACK, PUNNET or EACH product counts the number on the line (punnets per tray, melons per bin), a KG product the pack weight. Type a product or size only to change what it worked out. JHB and Tshwane are mapped separately.</p></div>
       <div class="actions">
         <button class="btn primary" id="saveMarketMappingBtn">Save mapping</button>
       </div>
     </div>
-    ${totalUnmapped ? `<div class="banner warn">⚠ ${totalUnmapped} raw commodity name${totalUnmapped===1?"":"s"} not mapped yet.</div>` : `<div class="banner good">Everything seen so far is mapped.</div>`}
-    ${totalMissingPackSize ? `<div class="banner warn">⚠ ${totalMissingPackSize} mapped commodity name${totalMissingPackSize===1?"":"s"} ${totalMissingPackSize===1?"has":"have"} no pack size set yet — its Base qty/price won't show on Market Statements until it does.</div>` : ""}
+    ${tiles}
+    ${ratioCard}
     ${mpCalcCardHtml_()}
     <div class="card">
       <div class="cardhead">
         <div class="formgrid" style="flex:1;">
           <div class="field"><label>Search</label><input type="text" id="marketMappingSearchInput" value="${esc(marketMappingSearch)}" placeholder="Search market, raw, or mapped name…"></div>
-          <label class="btn" style="align-self:flex-end;"><input type="checkbox" id="marketMappingOnlyUnmappedToggle" ${marketMappingOnlyUnmapped?"checked":""} style="margin-right:6px;">Only unmapped</label>
-          ${removedCount || marketMappingShowIgnored ? `<label class="btn" style="align-self:flex-end;"><input type="checkbox" id="marketMappingShowIgnoredToggle" ${marketMappingShowIgnored?"checked":""} style="margin-right:6px;">Show removed (${removedCount})</label>` : ""}
+          ${removedList.length || marketMappingShowIgnored ? `<label class="btn" style="align-self:flex-end;"><input type="checkbox" id="marketMappingShowIgnoredToggle" ${marketMappingShowIgnored?"checked":""} style="margin-right:6px;">Show removed (${removedList.length})</label>` : ""}
         </div>
       </div>
       <div class="cardbody" style="padding:0;">
         <div class="tablewrap" style="border:none;border-radius:0;"><table>
-          <thead><tr><th>Market</th><th>Market commodity</th><th>Seen</th><th>Maps to Base Product</th><th>Pack size</th>${marketMappingShowIgnored ? "" : `<th title="Only fill this in when Receiving counts this product differently from how it is priced. Leave blank to use the pack size.">Receiving pack <span class="helptext">(optional)</span></th><th></th>`}</tr></thead>
-          <tbody>${rows || `<tr><td colspan="7" class="empty">${marketMappingShowIgnored ? "Nothing has been removed." : (marketMappingOnlyUnmapped && totalUnmapped===0 ? "Nothing unmapped." : "No market statement data imported yet.")}</td></tr>`}</tbody>
+          <thead><tr><th>Market</th><th>Market commodity</th><th>Seen</th><th>Maps to Base Product</th><th>Pack size</th><th title="Only fill this in when Receiving counts this product differently from how it is priced. Leave blank to use the pack size.">Receiving pack <span class="helptext">(optional)</span></th><th></th></tr></thead>
+          <tbody>${rows || `<tr><td colspan="7" class="empty">${emptyText}</td></tr>`}</tbody>
         </table></div>
       </div>
     </div>
@@ -10288,11 +10458,30 @@ function wireTabEvents(){
       marketMappingSearch = e.target.value;
       render();
     });
-    const unmappedToggle = document.getElementById("marketMappingOnlyUnmappedToggle");
-    if(unmappedToggle) unmappedToggle.addEventListener("change", (e)=>{
-      marketMappingOnlyUnmapped = e.target.checked;
+    // Tiles filter the table; clicking the active tile again shows every line.
+    document.querySelectorAll("[data-mm-view]").forEach(t=> t.addEventListener("click", ()=>{
+      const v = t.dataset.mmView;
+      marketMappingView = (marketMappingView===v && !marketMappingShowIgnored) ? "all" : v;
+      marketMappingShowIgnored = false;
       render();
-    });
+    }));
+    // Size check (17 Dec 2026): "Use N" types the statement's own size into this line (Receiving pack cleared); "Mine is right"
+    // keeps the typed size and stops flagging it for that statement size. Both save at once.
+    const mmSetRow = (key, fn, msg)=>{
+      if(!DATA.marketProductMap) DATA.marketProductMap = [];
+      const row = DATA.marketProductMap.find(r=> r.rawCommodity===key); if(!row){ toast("That mapping is no longer there — reload and try again"); return; }
+      fn(row); persist(msg, ["marketProductMap"]);
+    };
+    document.querySelectorAll("[data-mm-use]").forEach(b=> b.addEventListener("click", ()=>{
+      const n = Number(b.dataset.mmN);
+      if(!confirm("Set the pack size of\n"+b.dataset.mmUse.slice(b.dataset.mmUse.indexOf("::")+2)+"\nto "+n+" (what the statement says) and clear its Receiving pack?\n\nThis saves straight away; anything else typed on this page and not saved yet is lost.")) return;
+      b.disabled = true; b.textContent = "Saving…";
+      mmSetRow(b.dataset.mmUse, row=>{ row.packSize = n; row.receivePack = null; delete row.sizeChecked; }, "Pack size set to "+n);
+    }));
+    document.querySelectorAll("[data-mm-ok]").forEach(b=> b.addEventListener("click", ()=>{
+      b.disabled = true; b.textContent = "Saving…";
+      mmSetRow(b.dataset.mmOk, row=>{ row.sizeChecked = String(b.dataset.mmN); }, "Size kept");
+    }));
     const ignoredToggle = document.getElementById("marketMappingShowIgnoredToggle");
     if(ignoredToggle) ignoredToggle.addEventListener("change", (e)=>{
       marketMappingShowIgnored = e.target.checked;
@@ -10359,6 +10548,14 @@ function wireTabEvents(){
       });
       // A row with no Base Product goes back to "not yet mapped" entirely (drop it, same as the old
       // delete-the-dict-entry behavior) — a pack size with no Base Product means nothing on its own.
+      // A size typed on a line whose product was worked out automatically keeps that product (17 Dec 2026), so the
+      // typed size is not thrown away with the "no Base Product" rows below.
+      const effLook = marketProductMapLookup();
+      byKey.forEach((row, key)=>{
+        if(row.baseProduct || isMapIgnored(row)) return;
+        const eff = effLook.get(key);
+        if(eff && eff.auto==="product" && eff.baseProduct && (mmNum_(row.packSize) || mmNum_(row.receivePack))) row.baseProduct = eff.baseProduct;
+      });
       DATA.marketProductMap = Array.from(byKey.values()).filter(r=> r.baseProduct || isMapIgnored(r)); // removed ("ignored") rows have no Base Product by design but must survive a save
       if(rejectedTyped.size){
         const list = Array.from(rejectedTyped).slice(0,3).map(v=>`"${v}"`).join(", ");
