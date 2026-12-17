@@ -382,6 +382,14 @@
     .print-slip .print-slip-disc{ margin-top:12px; padding:8px 10px; border:1px solid #111; font-size:12px; font-weight:700; }
     .print-slip .print-slip-foot{ margin-top:18px; font-size:11px; color:#777; }
   }
+/* Receiving: count + weigh (17 Dec 2026, Shane: "my guys in receiving ... needs to be as simple as possible", "layout is cramped") */
+.rw-wrap{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;}
+.rw-box{display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;}
+.rw-lab{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:600;color:var(--ink,inherit);}
+.rw-in{display:flex;align-items:center;gap:6px;font-weight:400;}
+.rw-lab input{width:96px;font-size:17px;padding:8px 10px;}
+.rw-note{flex-basis:100%;margin-top:-6px;}
+.rw-note a{font-weight:600;}
 </style>
 </head>
 <body>
@@ -601,6 +609,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.17c  — Receiving made simpler: each line asks "How many boxes?" and "Weight of 1 box" in two big boxes; the kg printed on the box stays hidden (it is the normal size) unless the product has none or someone taps "different size?". If a box weighs far more or less than normal (a 10kg crate of avos), the app asks once for the kg printed on it. Pick lists everywhere (products, items, categories, agents): tapping a filled box shows the full list again instead of only its own name. Standard weights now come from Item Setup: the conversion factor of the item sold per KG under each Base Product (AVO2KG - Avo - KG = 3.5 for Avo - BOX, Tomato Romanita KG = 7.2, Banana 17). Change a weight in Item Setup and Receiving and Market vs Receiving use it. Product Setup > Standard weights shows where each figure comes from, what the market statement and the scale say, and lets you type a weight only for the few products with no KG item (Eggs, Frozen Chips, Lettuce Mixed, Mushrooms, Green beans cut). Needs the new server.
 //  v2026.12.17b  — Receiving weights. Receiving counts the packs, types the kg printed on each pack (filled in from what the product usually comes in; change it for e.g. a 10kg crate of avos instead of the usual box) and must weigh at least one pack of every delivery. Packs of another weight are converted with the product's standard weight (45 crates x 10kg / 3.5kg = 128.6 avo boxes), so stock, costs and Market vs Receiving stay in boxes. Products bought by the kg are weighed as before. Product Setup > Standard weights: one kg figure per product (suggestions from the market mapping) and what the scale actually says each pack weighs, flagged when it is more than 5% off. Market vs Receiving works out a market pack of 1kg or more from its weight once the product has a standard weight. Needs the new server.
 //  v2026.12.17a  — Market Product Mapping: map a product and pack once. A new variety, grade, size or mark of a product and pack already mapped is mapped automatically (at JHB the variety decides where it matters, e.g. apples, grapes, onions, potatoes), so those statement lines no longer drop out of Market vs Receiving. The pack size comes from the statement where it says it (BOX / BAG products count 1 per pack, PACK / PUNNET / EACH products the number on the line, KG products the pack weight). Tiles: Needs mapping / Mapped automatically / Sizes to check / All. "Sizes to check" lists typed sizes that differ from the statement (Use the statement's size, or Mine is right) and products where Receiving books the same multiple of the statement every day. Market vs Receiving shows that warning too, and Market Statements marks automatic mappings "auto". Needs the new server.
 //  v2026.12.15a  — Festive plan on the Shopping List. Over the festive weeks the holding targets are lowered to a % of normal per week (suggested from last year's sales: 15 Dec week 45%, 22 Dec 40%, 29 Dec 40%, 5 Jan 75%, 12 Jan 90%; the owner or procurement can change them), and the sales of those weeks are left out of the averages, so in January the targets go straight back to normal instead of staying low into February. A live check reads Packing's orders (in within minutes, where the Sage sales report is 2-4 days late) and shows the last 7 days as a % of a normal week, against what the plan expects, with the orders by day. Needs the new server.
@@ -673,7 +682,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.17b";
+const APP_VERSION = "v2026.12.17c";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -5170,8 +5179,7 @@ function renderReceiving(){
       <td class="helptext">${esc(p.date||"—")}${overdue ? ` ${chip("overdue","warn")}` : ""}</td>
       <td>${esc(p.supplier||"—")}${p.agent ? ` <span class="helptext">· ${esc(p.agent)}</span>` : ""} ${driverChip_(p)}</td>
       <td>${esc(p.loggedBy||"—")}${p.loggedTime ? ` <span class="helptext">${esc(fmtTime(p.loggedTime))}</span>` : ""}</td>
-      <td><input type="number" step="0.01" class="receive-qty" placeholder="${isKgProduct_(p.baseProduct) ? "kg" : "Packs"}" value="" style="width:80px;">${receiveWeightFieldsHtml_({baseProduct:p.baseProduct})}</td>
-      <td>${actionsCell}</td>
+      <td><div class="rw-wrap">${receiveQtyHtml_(p.baseProduct, "")}${receiveWeightFieldsHtml_({baseProduct:p.baseProduct})}</div><div style="margin-top:10px;">${actionsCell}</div></td>
     </tr>` : `
     <tr>
       <td>${esc(p.baseProduct)}</td>
@@ -5203,11 +5211,12 @@ function renderReceiving(){
     const discFlag = discrepancyChipHtml(p);
     const noOrderFlag = noOrder ? chip("no order on file","neutral") : "";
     const editForm = manage && editing ? `
-      <div class="buyrow" data-receive-row="${esc(p.id||"")}" style="display:flex;align-items:center;gap:4px;white-space:nowrap;margin-top:4px;">
-        <input type="number" step="0.01" class="receive-qty" placeholder="Qty" value="${esc(physQty(p)!==undefined?physQty(p):"")}" style="width:64px;">
-        <button class="btn primary" data-receive-tick="${esc(p.id||"")}" title="Save correction" style="padding:2px 10px;font-size:12px;">✓ Save</button>
-        <button class="btn" data-receive-edit-cancel="${esc(p.id||"")}" style="padding:2px 6px;font-size:12px;">✕</button>
-        ${receiveWeightFieldsHtml_(p)}
+      <div class="buyrow" data-receive-row="${esc(p.id||"")}" style="margin-top:6px;">
+        <div class="rw-wrap">${receiveQtyHtml_(p.baseProduct, physQty(p)!==undefined?physQty(p):"")}${receiveWeightFieldsHtml_(p)}</div>
+        <div style="display:flex;gap:6px;margin-top:8px;">
+          <button class="btn primary" data-receive-tick="${esc(p.id||"")}" title="Save correction">✓ Save</button>
+          <button class="btn" data-receive-edit-cancel="${esc(p.id||"")}">✕ Cancel</button>
+        </div>
       </div>` : "";
     // Deleting the row outright (vs. correcting its qty/cost via editForm above) is Owner-only — Shane's
     // call, since it removes the record entirely rather than fixing a miscount, and it's used elsewhere
@@ -5226,7 +5235,7 @@ function renderReceiving(){
 
   return `
     <div class="pagehead">
-      <div><h2>Receiving</h2><p>${manage ? "Count what's actually arrived and enter the number of packs below — the ordered quantity is hidden on purpose so it doesn't get rubber-stamped. Type the kg printed on each pack (change it when the pack is different, e.g. a 10kg crate instead of the usual box) and put at least one pack on the scale. Products bought by the kg: weigh them and type the kg. Prices are confirmed afterwards by procurement, so there's nothing to price here." : "What's still outstanding, and what's been confirmed recently. Read-only for your role."}</p></div>
+      <div><h2>Receiving</h2><p>${manage ? "Count what's actually arrived and enter the number of packs below — the ordered quantity is hidden on purpose so it doesn't get rubber-stamped. Then put 1 on the scale and type its weight. Products bought by the kg: weigh them all and type the kg. Prices are confirmed afterwards by procurement, so there's nothing to price here." : "What's still outstanding, and what's been confirmed recently. Read-only for your role."}</p></div>
       <div class="actions">
         <div class="field" style="min-width:220px;"><label>Search</label><input type="text" id="receivingSearchInput" placeholder="Base product or supplier…" value="${esc(receivingSearch)}"></div>
       </div>
@@ -5243,8 +5252,8 @@ function renderReceiving(){
       <div class="cardbody">
         <div class="formgrid">
           <div class="field"><label>Base product</label><input type="text" id="directReceiveBase" list="baseProductsDL"></div>
-          <div class="field"><label>Quantity received</label><input type="number" step="0.01" id="directReceiveQty" placeholder="packs (kg for KG products)"></div>
-          <div class="field" id="directReceiveWeights"><label>Weights <span class="helptext">(not needed for KG products)</span></label>${receiveWeightFieldsHtml_({baseProduct:"", packKg:""})}</div>
+          <div class="field"><label id="directReceiveQtyLabel">How many?</label><input type="number" step="0.01" min="0" inputmode="decimal" id="directReceiveQty" placeholder="count (kg for KG products)"></div>
+          <div class="field" id="directReceiveWeights" style="display:none;grid-column:span 2;"></div>
           <div class="field" id="directReceiveSupplierWrap"><label>Supplier*</label>${supplierPickerHtml_("", {block:true, style:"width:100%;"})}</div>
           <div><button class="btn primary" id="logDirectReceipt">+ Log received stock</button></div>
         </div>
@@ -5257,8 +5266,8 @@ function renderReceiving(){
       <div class="cardhead"><div><h3>Pending delivery</h3><div class="desc">${search ? `${pendingShown.length} of ${pending.length}` : pending.length} order(s) awaiting confirmation, oldest first.</div></div></div>
       <div class="cardbody" style="padding:0;">
         <div class="tablewrap" style="border:none;border-radius:0;"><table>
-          <thead><tr><th>Base product</th><th>Category</th><th>Ordered</th><th>Supplier</th><th>Ordered by</th>${manage?`<th title="Count the packs, type the kg printed on each pack and weigh at least one pack">Packs · kg · weighed</th><th></th>`:"<th>Status</th>"}</tr></thead>
-          <tbody>${pendingRows || (search ? `<tr><td colspan="${manage?7:5}" class="empty">No pending deliveries match "${esc(receivingSearch)}".</td></tr>` : `<tr><td colspan="${manage?7:5}" class="empty">Nothing outstanding — everything logged so far has been confirmed received.</td></tr>`)}</tbody>
+          <thead><tr><th>Base product</th><th>Category</th><th>Ordered</th><th>Supplier</th><th>Ordered by</th>${manage?`<th title="Count them, then put 1 on the scale">Count and weigh</th>`:"<th>Status</th>"}</tr></thead>
+          <tbody>${pendingRows || (search ? `<tr><td colspan="${manage?6:5}" class="empty">No pending deliveries match "${esc(receivingSearch)}".</td></tr>` : `<tr><td colspan="${manage?6:5}" class="empty">Nothing outstanding — everything logged so far has been confirmed received.</td></tr>`)}</tbody>
         </table></div>
       </div>
     </div>` : ""}
@@ -5770,7 +5779,7 @@ function renderDashboard(){
 // statement's pack weight is turned into the product's units with it (Market vs Receiving). Beside it: what the scale says the
 // packs actually weigh (Receiving weighs at least one pack of every delivery) - "our costs are all built on fixed weights that
 // might not be accurate eg. avo box - 3.5kg but maybe the average is actually 3.8kg".
-let stdWeightsView = "missing"; // tile filter: missing | differs | all
+let stdWeightsView = "missing"; // tile filter: missing | market | differs | all
 let stdWeightsOpen = false;
 let stdWeightsSearch = "";
 // Suggested standard weight from the market mapping: a typed size on a JHB line whose pack has a weight (10KG pack mapped as
@@ -5800,49 +5809,57 @@ function weighedStats_(bp){
   return Array.from(by.values()).map(g=> Object.assign(g, {avg: g.kg/g.packs})).sort((a,b)=> b.n-a.n);
 }
 function renderStdWeightsCard_(){
+  itemSetupUnitKg_(""); // builds the Item Setup lookup
   const sugg = stdWeightSuggestions_();
   const from = new Date(Date.now() - 90*86400000).toISOString().slice(0,10);
   const bought = new Set((DATA.purchaseCosts||[]).filter(p=> String(p.receivedDate||p.date||"")>=from).map(p=> p.baseProduct));
   const all = distinctBaseProducts().filter(bp=> !isKgProduct_(bp) && (bought.has(bp) || productUnitKg_(bp)>0)).sort();
   const rowsAll = all.map(bp=>{
-    const std = productUnitKg_(bp), ws = weighedStats_(bp);
+    const std = productUnitKg_(bp), isu = itemSetupUnitKg_(bp), ovr = Number((DATA.productUnitKg||{})[bp])||0, ws = weighedStats_(bp);
     const main = ws.find(g=> std>0 && Math.abs(g.label-std)<0.0005) || ws[0] || null;
     const ref = main ? (main.label || std) : 0;
     const off = (main && ref>0 && main.n>=3) ? main.avg/ref - 1 : null;
-    return {bp, std, ws, main, off, sugg: sugg.get(bp) || null};
+    const mk = sugg.get(bp) || null;
+    const mkDiff = !!(mk && std>0 && Math.abs(mk.k/std-1)>0.05);
+    return {bp, std, isu, ovr, ws, main, off, mk, mkDiff};
   });
-  const isMissing = r=> !(r.std>0), isDiff = r=> r.off!==null && Math.abs(r.off)>0.05;
-  const counts = {missing: rowsAll.filter(isMissing).length, differs: rowsAll.filter(isDiff).length, all: rowsAll.length};
+  const isMissing = r=> !(r.std>0), isDiff = r=> r.off!==null && Math.abs(r.off)>0.05, isMk = r=> r.mkDiff;
+  const counts = {missing: rowsAll.filter(isMissing).length, differs: rowsAll.filter(isDiff).length, market: rowsAll.filter(isMk).length, all: rowsAll.length};
   const q = stdWeightsSearch.trim().toLowerCase();
-  const list = rowsAll.filter(r=> stdWeightsView==="missing" ? isMissing(r) : stdWeightsView==="differs" ? isDiff(r) : true).filter(r=> !q || r.bp.toLowerCase().includes(q));
+  const list = rowsAll.filter(r=> stdWeightsView==="missing" ? isMissing(r) : stdWeightsView==="differs" ? isDiff(r) : stdWeightsView==="market" ? isMk(r) : true).filter(r=> !q || r.bp.toLowerCase().includes(q));
   const tile = (view, label, n, color, sub)=> `<div class="stat" data-stdw-view="${view}" style="cursor:pointer;${stdWeightsView===view?"outline:2px solid var(--accent);":""}" title="Click to show these (click again to show all)"><div class="label">${label}</div><div class="value" style="color:${n?color:"inherit"};">${n}</div><div class="sub">${sub}</div></div>`;
   const rows = list.map(r=>{
     const u = mmUnit_(r.bp).toLowerCase();
+    const src = r.ovr>0 ? `<div class="helptext">typed here${r.isu.kg ? ` (Item Setup says ${esc(fmtNum(r.isu.kg, r.isu.kg%1?2:0))})` : ""}</div>`
+      : r.isu.kg ? `<div class="helptext">from Item Setup: ${esc(r.isu.item)}</div>`
+      : r.isu.clash ? `<div class="helptext" style="color:var(--critical);">Item Setup disagrees: ${esc(r.isu.clash.join(" · "))}</div>`
+      : `<div class="helptext" style="color:var(--warn);">no KG item in Item Setup — type it here</div>`;
     const scale = r.ws.length ? r.ws.slice(0,3).map(g=> `${fmtNum(g.avg,2)}kg a pack${g.label ? ` of ${fmtNum(g.label, g.label%1?2:0)}kg packs` : ""} <span class="helptext">(${g.n} deliver${g.n===1?"y":"ies"}, ${fmtNum(g.packs,0)} weighed)</span>`).join("<br>") : `<span class="helptext">not weighed yet</span>`;
     const offHtml = r.off===null ? "" : `<div style="color:${Math.abs(r.off)>0.05 ? "var(--critical)" : "var(--good)"};font-weight:600;">${r.off>0?"+":""}${fmtNum(r.off*100,1)}% against the label</div>`;
     return `<tr>
       <td>${esc(r.bp)}</td>
-      <td><input class="rowinput num" type="number" step="any" min="0" data-stdkg="${esc(r.bp)}" value="${esc(r.std||"")}" data-pristine="${esc(r.std||"")}" placeholder="${r.sugg ? esc(r.sugg.k) : "kg"}" style="max-width:90px;"> <span class="helptext">kg a ${esc(u||"unit")}</span></td>
-      <td class="helptext">${r.sugg ? `${esc(fmtNum(r.sugg.k, r.sugg.k%1?2:0))}kg <span>(${r.sugg.c} market line${r.sugg.c===1?"":"s"})</span>` : "—"}</td>
+      <td><b>${r.std>0 ? esc(fmtNum(r.std, r.std%1?2:0))+"kg" : "—"}</b> <span class="helptext">a ${esc(u||"unit")}</span>${src}</td>
+      <td><input class="rowinput num" type="number" step="any" min="0" data-stdkg="${esc(r.bp)}" value="${esc(r.ovr||"")}" data-pristine="${esc(r.ovr||"")}" placeholder="${r.isu.kg ? "use Item Setup" : "kg"}" style="max-width:110px;"></td>
+      <td class="helptext" ${r.mkDiff ? `style="color:var(--critical);"` : ""}>${r.mk ? `${esc(fmtNum(r.mk.k, r.mk.k%1?2:0))}kg <span>(${r.mk.c} market line${r.mk.c===1?"":"s"})</span>` : "—"}</td>
       <td>${scale}${offHtml}</td>
     </tr>`;
   }).join("");
   return `<details class="card" id="stdWeightsCard" ${stdWeightsOpen?"open":""}>
-    <summary class="cardhead" style="cursor:pointer;"><div><h3>Standard weights${counts.missing ? ` <span class="chip warn">${counts.missing} missing</span>` : ""}</h3><div class="desc">The kg in one unit of each Base Product (Avocado - BOX = 3.5). Receiving types the kg on each pack and weighs at least one: packs of another weight are converted with this (45 × 10kg crates = 128.6 boxes of 3.5kg), and Market vs Receiving turns the statement's pack weight into boxes with it. Beside it: what the scale actually says. Products bought by the kg need none.</div></div></summary>
+    <summary class="cardhead" style="cursor:pointer;"><div><h3>Standard weights${counts.missing ? ` <span class="chip warn">${counts.missing} missing</span>` : ""}</h3><div class="desc">The kg in one unit of each Base Product, taken from Item Setup: the conversion factor of the item sold per KG (AVO2KG - Avo - KG = 3.5 under Avo - BOX). Change it there, or type a different figure here only for a product that has no KG item. Receiving types the kg on each pack and weighs at least one: packs of another weight are converted with this (45 × 10kg crates = 128.6 boxes of 3.5kg), and Market vs Receiving turns the statement's pack weight into boxes with it. Beside it: what the market statement and the scale say.</div></div></summary>
     <div class="cardbody">
       <div class="cardrow">
         ${tile("missing", "No standard weight", counts.missing, "var(--warn)", "bought in the last 90 days")}
+        ${tile("market", "Market pack differs", counts.market, "var(--warn)", "the statement's usual pack is another weight")}
         ${tile("differs", "Scale differs from the label", counts.differs, "var(--critical)", "more than 5% off, 3+ deliveries")}
         ${tile("all", "All products", counts.all, "inherit", "bought in boxes, bags or packs")}
       </div>
       <div class="formgrid" style="margin:8px 0;">
         <div class="field"><label>Search</label><input type="text" id="stdWeightsSearchInput" value="${esc(stdWeightsSearch)}" placeholder="Base product…"></div>
-        <button class="btn" id="stdWeightsFill" style="align-self:flex-end;" title="Puts the suggested weight in every empty box shown (nothing is saved until you press Save)">Fill in the suggestions</button>
-        <button class="btn primary" id="stdWeightsSave" style="align-self:flex-end;">Save standard weights</button>
+        <button class="btn primary" id="stdWeightsSave" style="align-self:flex-end;">Save typed weights</button>
       </div>
       <div class="tablewrap"><table>
-        <thead><tr><th>Base product</th><th>Standard weight</th><th title="From the sizes typed in Market Product Mapping for packs with a weight on the statement">Suggested</th><th>What the scale says (90 days)</th></tr></thead>
-        <tbody>${rows || `<tr><td colspan="4" class="empty">${stdWeightsView==="missing" ? "Every product has a standard weight." : stdWeightsView==="differs" ? "Nothing weighs more than 5% off its label." : "Nothing here yet."}</td></tr>`}</tbody>
+        <thead><tr><th>Base product</th><th>Standard weight</th><th title="Only for a product with no KG item in Item Setup (or to use a different figure). Blank = Item Setup.">Type a different weight</th><th title="What the market mapping says one unit weighs (a 4KG BOX mapped as 1 box = 4kg)">Market statement says</th><th>What the scale says (90 days)</th></tr></thead>
+        <tbody>${rows || `<tr><td colspan="5" class="empty">${stdWeightsView==="missing" ? "Every product has a standard weight." : stdWeightsView==="differs" ? "Nothing weighs more than 5% off its label." : stdWeightsView==="market" ? "The market's packs match the standard weights." : "Nothing here yet."}</td></tr>`}</tbody>
       </table></div>
     </div>
   </details>`;
@@ -7490,7 +7507,29 @@ function mmTrim_(n){ return Number(Number(n).toFixed(6)); }
 // Products held in kg are weighed already (their count is the kg). The server does the same sums (procure/weights.ts).
 function isKgProduct_(bp){ return /KG$/.test(mmUnit_(bp)); }
 function noLabelProduct_(bp){ return /^(EACH|BUNCH)\b/.test(mmUnit_(bp)); } // a melon or a bunch has no kg printed on it
-function productUnitKg_(bp){ if(isKgProduct_(bp)) return 1; const v = Number((DATA.productUnitKg||{})[bp]); return v>0 ? v : 0; }
+function productUnitKg_(bp){ if(isKgProduct_(bp)) return 1; const v = Number((DATA.productUnitKg||{})[bp]); return v>0 ? v : itemSetupUnitKg_(bp).kg; }
+// The standard weight from Item Setup (owner, 17 Dec 2026: "Cant you get the standard weights from my already populated item
+// setup"): the item sold per KG under the Base Product has conversion factor = kg in one unit (AVO2KG - Avo - KG = 3.5 under
+// Avo - BOX). Cut items sold per kg are left out when the plain one is there. Same as itemSetupUnitKg in procure/weights.ts.
+let isuCache_ = null;
+function itemSetupUnitKg_(bp){
+  const rows = DATA.itemSetup||[];
+  const sig = rows.length+"|"+rows.map(r=> String(r.sellingUnit||"").trim().toUpperCase()==="KG" ? r.item+"="+r.baseProduct+"="+r.conversionFactor : "").join("");
+  if(!isuCache_ || isuCache_.sig!==sig){
+    const by = new Map();
+    rows.forEach(r=>{ if(r.baseProduct && String(r.sellingUnit||"").trim().toUpperCase()==="KG" && Number(r.conversionFactor)>0) (by.get(r.baseProduct) || by.set(r.baseProduct, []).get(r.baseProduct)).push(r); });
+    const out = new Map();
+    by.forEach((list, b)=>{
+      const i = b.lastIndexOf(" - "), name = (i<0 ? b : b.slice(0,i)).trim().toLowerCase();
+      const plain = list.filter(r=>{ const parts = String(r.item||"").split(" - "); return parts.length>=3 && parts.slice(1,-1).join(" - ").trim().toLowerCase()===name; });
+      const use = plain.length ? plain : list;
+      const vals = Array.from(new Set(use.map(r=> Number(r.conversionFactor))));
+      out.set(b, vals.length===1 ? {kg: vals[0], item: use[0].item} : {kg: 0, item: "", clash: use.map(r=> r.item+" = "+r.conversionFactor)});
+    });
+    isuCache_ = {sig, out};
+  }
+  return isuCache_.out.get(bp) || {kg: 0, item: ""};
+}
 // what Receiving's "kg per pack" box starts at: the label weight this product came in most often lately, else its standard weight
 function labelKgDefault_(bp){
   const recent = (DATA.purchaseCosts||[]).filter(p=> p.baseProduct===bp && Number(p.packKg)>0)
@@ -7526,31 +7565,75 @@ function receiptWeightsHtml_(p){
   if(Number(p.weighedKg)>0) parts.push("scale: "+(Number(p.weighedPacks)>1 ? fmtNum(p.weighedPacks,0)+" packs " : "1 pack ")+fmtNum(Number(p.weighedKg),2)+"kg");
   return parts.length ? `<div class="helptext">⚖ ${esc(parts.join(" · "))}</div>` : "";
 }
-function receiveWeightFieldsHtml_(p, opts){
+function rwUnit_(bp){ return (mmUnit_(bp)||"pack").toLowerCase(); }
+function rwUnits_(bp){ const u = rwUnit_(bp); return /(x|ch|sh|s)$/.test(u) ? u+"es" : u+"s"; }
+// The count box: "How many boxes?" (or "How many kg?" for products bought by the kg).
+function receiveQtyHtml_(bp, value){
+  const kg = isKgProduct_(bp);
+  return `<label class="rw-lab">${kg ? "How many kg?" : "How many "+esc(rwUnits_(bp))+"?"}<span class="rw-in"><input type="number" step="0.01" min="0" inputmode="decimal" class="receive-qty" value="${esc(value??"")}" placeholder="${kg?"kg":"count"}"></span></label>`;
+}
+// The weigh box: "Weight of 1 box". The kg printed on the box stays hidden (filled in with the normal size) unless the
+// product has no normal size, the line is already in another size, or someone taps "different size?".
+function receiveWeightFieldsHtml_(p){
   const bp = p.baseProduct||"";
-  if(isKgProduct_(bp)) return `<div class="helptext">weigh it: the amount is kg</div>`;
+  if(isKgProduct_(bp)) return `<div class="helptext rw-note" style="margin-top:0;">bought by the kg: weigh it all and type the kg</div>`;
+  const u = rwUnit_(bp), std = productUnitKg_(bp), noLabel = noLabelProduct_(bp);
   const kgVal = (p.packKg!==undefined && p.packKg!=="" && p.packKg!==null) ? p.packKg : (Number(p.packSize)>0 && hasPack_(p) ? p.packSize : labelKgDefault_(bp));
-  const std = productUnitKg_(bp);
-  return `<div class="rw-box" style="display:flex;gap:4px;align-items:flex-end;flex-wrap:wrap;margin-top:4px;">
-    <label class="helptext" style="display:flex;flex-direction:column;">kg per pack${noLabelProduct_(bp) ? " <span style='font-weight:400'>(if marked)</span>" : ""}<input type="number" step="any" min="0" class="receive-packkg" value="${esc(kgVal)}" style="width:70px;" title="The kg printed on each pack (a 10kg crate = 10)${std ? ". Standard "+esc(mmUnit_(bp).toLowerCase())+" = "+esc(std)+"kg" : ""}"></label>
-    <label class="helptext" style="display:flex;flex-direction:column;">weighed<span style="display:flex;gap:3px;align-items:center;"><input type="number" step="1" min="1" class="receive-wpacks" value="${esc(p.weighedPacks||1)}" style="width:44px;" title="How many packs went on the scale together"> = <input type="number" step="any" min="0" class="receive-wkg" value="${esc(p.weighedKg ?? "")}" placeholder="kg" style="width:64px;" title="What the scale said"></span></label>
+  const showSize = !noLabel && bp && (!(std>0) || (Number(kgVal)>0 && Math.abs(Number(kgVal)-std)>0.0005));
+  const per = Number(p.weighedKg)>0 ? Math.round(Number(p.weighedKg)/(Number(p.weighedPacks)||1)*1000)/1000 : "";
+  return `<div class="rw-box">
+    <label class="rw-lab">Weight of 1 ${esc(u)}<span class="rw-in"><input type="number" step="any" min="0" inputmode="decimal" class="receive-wkg" value="${esc(per)}" placeholder="scale"> kg</span></label>
+    <input type="hidden" class="receive-wpacks" value="1">
+    <div class="rw-size" ${showSize ? "" : "hidden"}><label class="rw-lab">kg printed on the ${esc(u)}<span class="rw-in"><input type="number" step="any" min="0" inputmode="decimal" class="receive-packkg" value="${esc(kgVal)}" placeholder="kg"> kg</span></label></div>
+    ${std>0 && !showSize && !noLabel ? `<div class="helptext rw-note">a normal ${esc(u)} is ${esc(fmtNum(std, std%1?2:0))}kg · <a href="#" data-rw-diff>different size?</a></div>` : ""}
   </div>`;
 }
-// Reads the weight boxes inside el. Asks before saving a weighed pack far off its label weight (a typo, or the wrong product).
+// Pick lists (every <input list=...>): the browser only offers names that match what is already in the box, so a filled
+// box showed just its own name (Shane, 17 Dec 2026: "the drop down only offers that name instead of the full list. Please
+// fix through out the app"). On tapping in, the name moves to the faint placeholder and the box empties, so the whole
+// list shows; leaving without picking or typing puts the name back (no change event, nothing saved). Typing or picking
+// keeps what was typed, and clearing it on purpose still clears it.
+document.addEventListener("focusin", e=>{
+  const el = e.target;
+  if(!(el instanceof HTMLInputElement) || !el.getAttribute("list") || el.disabled || el.readOnly || el.value==="") return;
+  el.dataset.dlKeep = el.value; el.dataset.dlPh = el.placeholder || ""; el.placeholder = el.value; el.value = "";
+});
+document.addEventListener("input", e=>{ const el = e.target; if(el && el.dataset && el.dataset.dlKeep!==undefined){ delete el.dataset.dlKeep; el.placeholder = el.dataset.dlPh||""; delete el.dataset.dlPh; } }, true);
+document.addEventListener("focusout", e=>{
+  const el = e.target;
+  if(!el || !el.dataset || el.dataset.dlKeep===undefined) return;
+  if(el.value==="") el.value = el.dataset.dlKeep;
+  el.placeholder = el.dataset.dlPh||""; delete el.dataset.dlKeep; delete el.dataset.dlPh;
+});
+// "different size?" opens the kg-printed box (the forms are rebuilt on every render, so one listener on the page)
+document.addEventListener("click", e=>{
+  const a = e.target.closest && e.target.closest("[data-rw-diff]"); if(!a) return;
+  e.preventDefault();
+  const box = a.closest(".rw-box"); if(!box) return;
+  const sz = box.querySelector(".rw-size"); if(sz){ sz.hidden = false; const i = sz.querySelector("input"); if(i){ i.focus(); i.select(); } }
+  a.closest(".rw-note").remove();
+});
+// Reads the weight boxes inside el. A weight far off the box size gets one plain question (a typo, or a bigger box).
 function readReceiveWeights_(el, bp, count){
   if(isKgProduct_(bp)) return {packKg:"", weighedKg:"", weighedPacks:""};
+  const u = rwUnit_(bp);
   const g = c=>{ const x = el.querySelector(c); return x ? x.value.trim() : ""; };
-  const packKg = g(".receive-packkg"), wKg = g(".receive-wkg"), wPacks = g(".receive-wpacks") || "1";
-  if(!(Number(wKg)>0)) return {error:"Weigh at least one pack of "+bp+" and type what the scale says."};
-  if(!(Number(wPacks)>=1)) return {error:"How many packs of "+bp+" were on the scale? (1 or more)"};
-  if(Number(wPacks) > Number(count)) return {error:"More packs weighed ("+wPacks+") than received ("+count+") for "+bp+"."};
-  if(packKg==="" && !noLabelProduct_(bp)) return {error:"Type the kg per pack of "+bp+" (what is printed on the box or bag)."};
-  if(packKg!=="" && !(Number(packKg)>0)) return {error:"The kg per pack of "+bp+" must be above 0."};
+  let packKg = g(".receive-packkg"); const wKg = g(".receive-wkg");
+  const sizeHidden = !!(el.querySelector(".rw-size") && el.querySelector(".rw-size").hidden);
+  if(!(Number(wKg)>0)) return {error:"Put 1 "+u+" of "+bp+" on the scale and type its weight."};
+  if(packKg==="" && !noLabelProduct_(bp)) return {error:"Type the kg printed on the "+u+" of "+bp+"."};
+  if(packKg!=="" && !(Number(packKg)>0)) return {error:"The kg printed on the "+u+" of "+bp+" must be above 0."};
   if(Number(packKg)>0){
-    const per = Number(wKg)/Number(wPacks), r = per/Number(packKg);
-    if((r<0.7 || r>1.4) && !confirm(bp+": the scale says "+fmtNum(per,2)+"kg a pack but the pack says "+fmtNum(Number(packKg),2)+"kg.\n\nOK if that is right, Cancel to fix it.")) return {error:"Fix the weights for "+bp+"."};
+    const w = Number(wKg), off = k=> { const r = w/Number(k); return r<0.7 || r>1.4; };
+    if(off(packKg) && sizeHidden){
+      const ans = prompt(bp+"\n\nA normal "+u+" weighs "+fmtNum(Number(packKg),2)+"kg, but this one weighs "+fmtNum(w,2)+"kg.\n\nIf these "+rwUnits_(bp)+" are a different size, type the kg printed on the "+u+" (for example 10).\nIf the weight is wrong, press Cancel and weigh again.", "");
+      if(ans===null || !(Number(String(ans).replace(",", "."))>0)) return {error:"Check the weight of the "+u+" of "+bp+"."};
+      packKg = String(Number(String(ans).replace(",", ".")));
+      const sz = el.querySelector(".rw-size"); if(sz){ sz.hidden = false; sz.querySelector("input").value = packKg; }
+    }
+    if(off(packKg) && !confirm(bp+": the "+u+" says "+fmtNum(Number(packKg),2)+"kg but weighs "+fmtNum(w,2)+"kg.\n\nOK if that is right, Cancel to fix it.")) return {error:"Check the weights for "+bp+"."};
   }
-  return {packKg, weighedKg:wKg, weighedPacks:wPacks};
+  return {packKg, weighedKg:wKg, weighedPacks:"1"};
 }
 // What the statement says one market pack is, in the Base Product's own unit - or null when the statement doesn't say.
 function mmRuleSize_(p, bp){
@@ -7578,7 +7661,7 @@ let mmCache_ = null;
 // lookup.suggest = key -> Base Products its mapped siblings disagree between (needs a person).
 function marketProductMapLookup(){
   const rows = DATA.marketProductMap||[], lines = DATA.marketStatementLines||[];
-  const sig = rows.length+"|"+lines.length+"|"+JSON.stringify(DATA.productUnitKg||{})+"|"+rows.map(r=> [r.rawCommodity,r.baseProduct,r.packSize,r.receivePack,r.ignored,r.sizeChecked].join("~")).join("^");
+  const sig = rows.length+"|"+lines.length+"|"+JSON.stringify(DATA.productUnitKg||{})+"|"+(isuCache_ ? isuCache_.sig.length : 0)+"|"+rows.map(r=> [r.rawCommodity,r.baseProduct,r.packSize,r.receivePack,r.ignored,r.sizeChecked].join("~")).join("^");
   if(mmCache_ && mmCache_.rows===rows && mmCache_.lines===lines && mmCache_.sig===sig) return mmCache_.map;
   const own = new Map(), sibs = [];
   rows.forEach(r=>{
@@ -9466,12 +9549,15 @@ function wireTabEvents(){
     const directReceiptBtn = document.getElementById("logDirectReceipt");
     // the weights box follows the product typed: kg per pack starts at what it usually comes in; KG products need none
     const drBase = document.getElementById("directReceiveBase");
-    if(drBase) drBase.addEventListener("change", ()=>{
+    if(drBase) ["input","change"].forEach(ev=> drBase.addEventListener(ev, ()=>{
       const t = drBase.value.trim(), bp = distinctBaseProducts().find(n=> n.toLowerCase()===t.toLowerCase()) || t;
-      const box = document.getElementById("directReceiveWeights"); if(!box) return;
-      box.style.display = isKgProduct_(bp) ? "none" : "";
-      const k = box.querySelector(".receive-packkg"); if(k && bp) k.value = labelKgDefault_(bp);
-    });
+      const box = document.getElementById("directReceiveWeights"); if(!box || box.dataset.bp===bp) return;
+      box.dataset.bp = bp;
+      const known = distinctBaseProducts().includes(bp);
+      box.style.display = (!known || isKgProduct_(bp)) ? "none" : "";
+      box.innerHTML = known ? receiveWeightFieldsHtml_({baseProduct:bp}) : "";
+      const lab = document.getElementById("directReceiveQtyLabel"); if(lab) lab.textContent = !known ? "How many?" : isKgProduct_(bp) ? "How many kg?" : "How many "+rwUnits_(bp)+"?";
+    }));
     if(directReceiptBtn){
       directReceiptBtn.addEventListener("click", ()=>{
         if(directReceiptBusy_) return;
@@ -9594,11 +9680,6 @@ function wireTabEvents(){
     }));
     const swSearch = document.getElementById("stdWeightsSearchInput");
     if(swSearch) swSearch.addEventListener("input", e=>{ stdWeightsSearch = e.target.value; render(); const el = document.getElementById("stdWeightsSearchInput"); if(el){ el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
-    const swFill = document.getElementById("stdWeightsFill");
-    if(swFill) swFill.addEventListener("click", ()=>{
-      let n = 0; document.querySelectorAll("[data-stdkg]").forEach(inp=>{ if(inp.value==="" && inp.placeholder && Number(inp.placeholder)>0){ inp.value = inp.placeholder; n++; } });
-      toast(n ? n+" filled in — check them, then Save" : "No suggestions for the empty ones");
-    });
     const swSave = document.getElementById("stdWeightsSave");
     if(swSave) swSave.addEventListener("click", ()=>{
       const next = Object.assign({}, DATA.productUnitKg||{});
@@ -9612,7 +9693,7 @@ function wireTabEvents(){
       if(bad){ toast("The weight for "+bad+" must be above 0 kg"); return; }
       DATA.productUnitKg = next;
       swSave.disabled = true; swSave.textContent = "Saving…";
-      persist("Standard weights saved", ["productUnitKg"]);
+      persist("Typed weights saved", ["productUnitKg"]);
     });
     document.getElementById("itemSearchBox").addEventListener("input", (e)=>{ itemSearch = e.target.value; render(); });
     document.getElementById("itemSetupCategoryFilterSel").addEventListener("change", (e)=>{ itemSetupCategoryFilter = e.target.value; render(); });
