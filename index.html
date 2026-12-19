@@ -616,6 +616,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.19c  — Price Export opens and responds faster: its price workings for the last two weeks are now kept until the data changes, instead of being worked out again on every click, and numbers are formatted faster across the app. Same figures.
 //  v2026.12.19b  — No approval any more for stock booked in at Receiving with no order on file (owner, 19 Dec 2026: "receiving without an order doesn't need approval"). The "No order – awaiting approval" tile and Approve buttons are gone from Confirm Prices; such lines just say "No order on file" wherever they show. A buyer still confirms their price on Confirm Prices as usual.
 //  v2026.12.19a  — Purchase Costs removed from the menu (owner, 19 Dec 2026). Price History is now a tab next to Price Export under Pricing. Approving stock booked in with no order on file moved to Confirm Prices: a "No order – awaiting approval" tile (click to list only those lines, with Approve per line and Approve all shown), and an Approve button on such lines in Awaiting price. The Operations Dashboard's "Over-suggested buys" tile now jumps to its own list on the dashboard; "Unmatched products" on the Financial Dashboard opens Item Setup. Needs the new server (approving from Confirm Prices).
 //  v2026.12.17d  — Receiving layout: on a computer screen each pending line is one row (how many | weight of 1 | Received), with bigger buttons; the category sits under the product name and who ordered it under the date, so the table has room. Tablets still stack the boxes. "Log stock with no order on file" uses the same boxes in one line: What came in? | From which supplier? | How many? | Weight of 1 | Log.
@@ -692,7 +693,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.19b";
+const APP_VERSION = "v2026.12.19c";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -1077,7 +1078,10 @@ function round2(n){ return Math.round((n + Number.EPSILON) * 100) / 100; }
 // just enough to tell "this one row" apart from every other row a browser might create around the same time.
 function newId(){ return Date.now().toString(36) + Math.random().toString(36).slice(2,8); }
 function esc(s){ return (s===null||s===undefined) ? "" : String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;"); }
-function fmtNum(n, d){ if(n===null||n===undefined||n==="") return ""; d = d===undefined?2:d; return Number(n).toLocaleString(undefined,{minimumFractionDigits:d, maximumFractionDigits:d}); }
+// One formatter per number of decimals, made once: toLocaleString with options builds a new one on every call, which was ~100 ms of
+// every Price Export redraw (19 Dec 2026). Same output.
+const fmtNumFmt_ = {};
+function fmtNum(n, d){ if(n===null||n===undefined||n==="") return ""; d = d===undefined?2:d; const f = fmtNumFmt_[d] || (fmtNumFmt_[d] = new Intl.NumberFormat(undefined,{minimumFractionDigits:d, maximumFractionDigits:d})); return f.format(Number(n)); }
 function money(n){ return n===null||n===undefined||n==="" ? "" : "R"+fmtNum(n,2); }
 // HH:MM:SS (as stored) -> HH:MM for display — minute precision is plenty to find the right spot on a
 // camera system's timeline, and blank/missing (older rows, or a manually-dated batch entry with no real
@@ -2808,6 +2812,7 @@ const EXPORT_CATCHUP_FROM = "2026-11-06"; // first export day that carries catch
 const EXPORT_CATCHUP_FROM_UNSENT = "2026-11-01"; // earliest exported day whose never-sent items are picked up (older days were handled by hand)
 function itemCostAsOf_(item, date){
   const k = "basisBuf|"+date;
+  psAsOfStamp_();
   if(!psAsOfCache_[k]) psAsOfCache_[k] = applyCostBuffers_(costBasisMap(date));
   return itemCostPerUnit(item, psAsOfCache_[k]);
 }
@@ -2859,6 +2864,7 @@ function exportCatchUpRows_(dateStr, baseRows){
     add(item, q.date, Number(q.price));
   });
   Object.keys(unsent).forEach(item=>{ const q = lastBefore[item]; add(item, unsent[item], q ? Number(q.price) : null); });
+  psAsOfStamp_();
   psAsOfCache_[k] = out;
   return out;
 }
@@ -2894,7 +2900,10 @@ function sellingPricesMovedOnBase_(dateStr){
 // costs — is worked out as of that day (asOf), never from deliveries received afterwards or from the clock. Only a real change (a
 // correction to that day's deliveries or prices, or a margin/min price/wastage-buffer setting) can move it. Memoised per render.
 let psAsOfCache_ = {};
+let psAsOfSig_ = ""; // the DATA fingerprint psAsOfCache_ was built from (see render)
+function psAsOfStamp_(){ if(!psAsOfSig_) psAsOfSig_ = todaySA() + "|" + JSON.stringify(DATA); }
 function pricingSuggestionsAsOf_(asOf){
+  psAsOfStamp_();
   if(!psAsOfCache_[asOf]) psAsOfCache_[asOf] = pricingSuggestionsComputed(asOf);
   return psAsOfCache_[asOf];
 }
@@ -3173,7 +3182,7 @@ async function persistNow_(successMsg, changedKeys, opts){
       return "queued";
     }
   }
-  psAsOfCache_ = {};
+  psAsOfCache_ = {}; psAsOfSig_ = "";
   setSyncBusy(true);
   let out = "failed", why = "", sentKeys = null;
   try{
@@ -3453,7 +3462,14 @@ function wireLoginEvents(){
 }
 
 function render(){
-  psAsOfCache_ = {}; // data may have changed since the last render — see pricingSuggestionsAsOf_
+  // The as-of-day price workings (two weeks of days for the Price Export's catch-up rows and Download record) took ~0.6 s to rebuild
+  // and used to be thrown away on EVERY render, so every click on Price Export rebuilt them (owner, 19 Dec 2026: "takes quite long to
+  // load"). They are now kept until the data itself changes: a fingerprint of DATA (+ today) is compared, ~10 ms, and only while
+  // something is cached. A save clears them as well (see the save path).
+  if(Object.keys(psAsOfCache_).length){
+    const sig = todaySA() + "|" + JSON.stringify(DATA);
+    if(sig !== psAsOfSig_){ psAsOfCache_ = {}; psAsOfSig_ = ""; }
+  }
   // Computed up-front (not just inside the logged-in branch below) so the sync-overlay offset toggle
   // near the end of this function can always run, whichever branch actually executes.
   const kiosk = !!currentUser && userTabCount_(currentUser) === 1 && ((currentUser.role === "receiving" && userCanAccessTab(currentUser, "receiving")) || (currentUser.role === "driver" && userCanAccessTab(currentUser, "driver")));
