@@ -616,6 +616,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.22a  — Market Product Mapping: Tshwane lines now fill in their own size like JHB ones. Tshwane's pack code ends in the pack's kg (AJ10 = 10kg bag, AT20 = 20kg, DH5 = 5kg), so once a Base Product is picked the size is that kg ÷ the product's standard weight (Leeks - KG: DH5 = 5). Sizes already typed for Tshwane lines are left as they are and are not flagged.
 //  v2026.12.19c  — Price Export opens and responds faster: its price workings for the last two weeks are now kept until the data changes, instead of being worked out again on every click, and numbers are formatted faster across the app. Same figures.
 //  v2026.12.19b  — No approval any more for stock booked in at Receiving with no order on file (owner, 19 Dec 2026: "receiving without an order doesn't need approval"). The "No order – awaiting approval" tile and Approve buttons are gone from Confirm Prices; such lines just say "No order on file" wherever they show. A buyer still confirms their price on Confirm Prices as usual.
 //  v2026.12.19a  — Purchase Costs removed from the menu (owner, 19 Dec 2026). Price History is now a tab next to Price Export under Pricing. Approving stock booked in with no order on file moved to Confirm Prices: a "No order – awaiting approval" tile (click to list only those lines, with Approve per line and Approve all shown), and an Approve button on such lines in Awaiting price. The Operations Dashboard's "Over-suggested buys" tile now jumps to its own list on the dashboard; "Unmatched products" on the Financial Dashboard opens Item Setup. Needs the new server (approving from Confirm Prices).
@@ -693,7 +694,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.19c";
+const APP_VERSION = "v2026.12.22a";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -7391,7 +7392,12 @@ function mmParse_(market, raw){
   const t = s.split(/\s+/);
   const pack = t.slice(1).find(x=> /^[A-Z]+[0-9]+(\.[0-9]+)?$/i.test(x)) || "";
   const fam = mk+"::"+(t[0]||"")+" "+pack;
-  return {fam, variety: fam, packKg: null, count: null};
+  // Tshwane's pack code is two characters + the pack's kg (owner, 22 Dec 2026, checked against every Tshwane line mapped by hand):
+  // AJ10 = 10kg bag, AT20 = 20kg, M418.3 = 18.3kg apple carton, A225 = 25kg, DA0.25 = 250g. It fills the size of a NEW Tshwane line;
+  // it never flags a size typed by hand (kgFromCode -> rule.soft): 44 working hand-typed lines differ by a little (18.3 vs 18kg).
+  // fam / variety are unchanged (mirrored on the server).
+  const kg = pack.length>2 ? Number(pack.slice(2)) : NaN;
+  return {fam, variety: fam, packKg: isFinite(kg) && kg>0 ? kg : null, count: null, kgFromCode: true};
 }
 function mmUnit_(bp){ const s = String(bp||""); const i = s.lastIndexOf(" - "); return i<0 ? "" : s.slice(i+3).trim().toUpperCase(); }
 function mmTrim_(n){ return Number(Number(n).toFixed(6)); }
@@ -7534,6 +7540,11 @@ function readReceiveWeights_(el, bp, count){
 }
 // What the statement says one market pack is, in the Base Product's own unit - or null when the statement doesn't say.
 function mmRuleSize_(p, bp){
+  const r = mmRuleSize0_(p, bp);
+  if(r && p && p.kgFromCode && p.packKg) r.soft = true; // a size worked out from Tshwane's pack code: fills, never flags
+  return r;
+}
+function mmRuleSize0_(p, bp){
   const u = mmUnit_(bp); if(!u || !p) return null;
   // Weights (17 Dec 2026): with the product's standard weight set, a market pack of 1kg or more is its weight in the product's
   // units (a 10KG crate of avos = 10 / 3.5 = 2.857 boxes). Punnets (under 1kg), EACH and BUNCH keep the count rules below.
@@ -7620,6 +7631,7 @@ function mmSizeChecks_(){
   look.forEach((m, key)=>{
     if(!m || m.auto==="product" || isMapIgnored(m) || !m.baseProduct || !m.rule) return;
     if(m.auto==="size") return; // the size is the rule's own (or a same-pack line's)
+    if(m.rule.soft) return; // Tshwane pack-code weight: fills new lines only
     const mine = mmAuditSize_(m); if(!mine) return;
     if(Math.abs(mine - m.rule.n) <= 1e-6*Math.max(1, m.rule.n)) return;
     if(String(m.sizeChecked||"")===String(m.rule.n)) return;
