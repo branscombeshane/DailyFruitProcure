@@ -438,7 +438,7 @@ function emptyDataShape(){
     users: [], // filled from the server after login (never with PINs — those are checked on the server only)
     purchaseIssues: [], salesHistory: [],
     procurementSignoffs: [],
-    categoryBuffers: {}, productCycles: {}, productCeilings: {}, stockTakeExempt: {}, contractWatch: {}, productUnitKg: {},
+    categoryBuffers: {}, productCycles: {}, productCeilings: {}, stockTakeExempt: {}, contractWatch: {}, productUnitKg: {}, packTareKg: {},
     categories: [], categoryCostBuffers: {},
     // Shane's chosen starting point (2026-09): 32% default margin, with Eggs held lower at 30% and
     // Herbs/Mixes higher at 35% — set here so a brand-new setup (or a backup predating this feature)
@@ -487,6 +487,7 @@ function applyDataDefaults(d){
   if(!d.contractWatch) d.contractWatch = {}; // backward-compatible default: Contract GP Watch settings (minGp, and "off|company|list" flags for lists not watched)
   if(!d.stockTakeExempt) d.stockTakeExempt = {}; // backward-compatible default: base products NOT stock counted (made to order) — left out of Stock Take, the completeness checks and the Shopping List
   if(!d.productCeilings) d.productCeilings = {}; // backward-compatible default: per-product shelf-life hold ceilings (no cap when unset)
+  if(!d.packTareKg) d.packTareKg = {}; // kg of the empty box / bag, taken off the scale weight (24 Dec 2026)
   if(!d.productUnitKg) d.productUnitKg = {}; // kg in one unit of a Base Product (Avocado - BOX = 3.5), Product Setup > Standard weights (17 Dec 2026)
   if(!d.suppliers) d.suppliers = [];
   if(!d.trayDemand) d.trayDemand = []; // Fruit Trays: tray orders copied from Zoho Creator (ZohoCreator.gs on the server)
@@ -614,6 +615,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.24f  — Recommended standard weights on Price Export > Weights (owner, 24 Dec 2026): when a product's average weight at Receiving is steadily 5% or more off its standard (5+ deliveries on 3+ days, nearly all in the same direction, in the last 14 / 30 / 60 / 90 days), the app recommends a new standard, shows what the KG price becomes, and one button changes the KG item and its cut items in Item Setup. The scale reads the box too, so a heavier product first asks for the weight of an empty box, which then comes off every weight of that product. Deliveries converted on the old standard are worked out again on the new one. Needs the new server.
 //  v2026.12.24e  — The weights on the market statement are no longer used (owner, 24 Dec 2026: "The weights printed on the statement are never accurate and in my opinion shouldn't be used"). Gone from Price Export > Weights and from Standard weights; "Price needed" goes by the scale only, and Receiving's weight is no longer matched to a market box size. Market vs Receiving compares the packs counted with the packs on the statement, and price per pack with price per pack, on days that were weighed: 60 melons bought and 60 counted match, whatever they weigh.
 //  v2026.12.24d  — Receiving asks only for the count and the weight of 1 box (owner, 24 Dec 2026: "They must just put the weight that they receiving it as and then the system must work with that data"). "A normal box is 18kg" and "different size?" are gone. The app works it out: 15% under to 25% over the standard weight is a normal box; anything else is another size and is converted to normal boxes by weight. Melons and bunches are always counted as they are (60 melons stay 60). Only a wildly wrong weight gets one question, without showing the normal weight. Confirm Prices keeps Receiving's size: dropping it asks first, and an earlier delivery's size no longer opens on a weighed one.
 //  v2026.12.24c  — New Weights section on Price Export (owner, 24 Dec 2026: "the weights from receiving are actually very valuable and I would like to have that data in Pricing"): every weighed delivery, products lighter or heavier than they should be, the real cost per kg and GP at the scale weight, the price that would keep the margin on a light pack, products whose pack on the market statement is not the standard weight, and how many weights are exactly the printed weight (probably typed, not weighed). It changes no prices.
@@ -697,7 +699,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.24e";
+const APP_VERSION = "v2026.12.24f";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -773,6 +775,7 @@ let sellingPriceTile = ""; // Suggested prices tiles: "" | priced | deal | nocos
 let sellingPriceSection = "export"; // which section of Price Export is open
 const PRICE_SECTIONS = {export:"Send to Sage", check:"Check Sage", prices:"Suggested prices", weights:"Weights", margins:"Margins & wastage"};
 let weightsView = ""; // Weights tiles: "" | light | heavy | size | nostd | exact
+let recDays = 30, tareDraft = {}; // recommended standard weights: the period, and empty-box weights typed but not saved yet
 let weightsDays = 30, weightsSearch = "", weightsProduct = ""; // period, search, and the one product clicked open
 // Opens a section from the top. Typed-but-unsaved margins live only on the screen, so ask before leaving them.
 function openPriceSection_(k){
@@ -3081,7 +3084,8 @@ async function loadData(){
   supplierListOnServer_ = Array.isArray(fresh.suppliers); // an older Code.gs has no Suppliers sheet and would silently drop the list
   maAdjOnServer_ = Array.isArray(fresh.marketAuditAdjust); // an older Code.gs has no MarketAuditAdjust sheet and would drop manual book-ins
   traysOnServer_ = Array.isArray(fresh.trayItemMap); // likewise for Fruit Trays (TrayDemand / TrayItemMap sheets, Creator pull)
-  return applyDataDefaults(fresh);
+  tareOnServer_ = !!fresh.packTareKg; // an older server would drop the empty-box weights
+  return rebaseReceipts_(applyDataDefaults(fresh));
 }
 
 // Fetches one day's archived Shopping List snapshot on demand (see the getShoppingListSnapshot action in Auth.gs) — not part of the main data load, since snapshot history can grow to a
@@ -5833,7 +5837,7 @@ function weighedStats_(bp){
   (DATA.purchaseCosts||[]).forEach(p=>{
     if(p.baseProduct!==bp || !(Number(p.weighedKg)>0) || String(p.receivedDate||"") < from) return;
     const label = Number(p.packKg)>0 ? Number(p.packKg) : 0, packs = Number(p.weighedPacks)||1;
-    const g = by.get(label) || {label, kg:0, packs:0, n:0}; g.kg += Number(p.weighedKg); g.packs += packs; g.n++; by.set(label, g);
+    const g = by.get(label) || {label, kg:0, packs:0, n:0}; g.kg += Number(p.weighedKg) - packTareKg_(bp)*packs; g.packs += packs; g.n++; by.set(label, g);
   });
   return Array.from(by.values()).map(g=> Object.assign(g, {avg: g.kg/g.packs})).sort((a,b)=> b.n-a.n);
 }
@@ -7432,6 +7436,32 @@ function productUnitKg_(bp){ if(isKgProduct_(bp)) return 1; const v = Number((DA
 // setup"): the item sold per KG under the Base Product has conversion factor = kg in one unit (AVO2KG - Avo - KG = 3.5 under
 // Avo - BOX). Cut items sold per kg are left out when the plain one is there. Same as itemSetupUnitKg in procure/weights.ts.
 let isuCache_ = null;
+let tareOnServer_ = true;
+function packTareKg_(bp){ return Number((DATA.packTareKg||{})[bp])||0; }
+// Deliveries Receiving converted by weight keep the standard weight of that day (30 boxes of 6kg = 45 of 4kg, cost per 4kg). When the
+// standard changes to 6kg they are worked out again on the new one; otherwise the cost of a 4kg box would be divided by 6 and the price
+// would come out a third too low until the next delivery. Changes the lines of d, the data just loaded or just edited.
+function rebaseReceipts_(d){
+  const keep = DATA; DATA = d;
+  try{
+    (d.purchaseCosts||[]).forEach(p=>{
+      if(!(Number(p.weighedKg)>0) || !hasPack_(p)) return;
+      const std = productUnitKg_(p.baseProduct), base = Number(p.basePackSize); if(!(std>0) || Math.abs(base/std-1)<0.001) return;
+      if(noLabelProduct_(p.baseProduct)) return;
+      const size = Number(p.packSize), packs = Number(physQty(p))||0;
+      const normal = size/std>=SCALE_NORMAL_LOW && size/std<=SCALE_NORMAL_HIGH; // a normal pack now
+      const perPack = hasCostValue(p) ? (Number(p.packPrice)>0 ? Number(p.packPrice) : Number(p.receivedCost)*size/base) : null;
+      if(normal){
+        p.receivedQty = packs; p.packKg = std; p.packQty = ""; p.packSize = ""; p.basePackSize = ""; p.packPrice = "";
+        if(perPack!==null) p.receivedCost = round2(perPack);
+      } else {
+        p.basePackSize = std; p.receivedQty = Math.round(packs*size/std*1000)/1000;
+        if(perPack!==null) p.receivedCost = round2(perPack*std/size);
+      }
+    });
+  } finally { DATA = keep; }
+  return d;
+}
 function itemSetupUnitKg_(bp){
   const rows = DATA.itemSetup||[];
   const sig = rows.length+"|"+rows.map(r=> String(r.sellingUnit||"").trim().toUpperCase()==="KG" ? r.item+"="+r.baseProduct+"="+r.conversionFactor : "").join("");
@@ -7461,6 +7491,7 @@ const SCALE_NORMAL_LOW = 0.85, SCALE_NORMAL_HIGH = 1.25;
 function packKgFromScale_(bp, w){
   const std = productUnitKg_(bp); w = Number(w);
   if(!(w>0) || !(std>0) || isKgProduct_(bp) || noLabelProduct_(bp)) return "";
+  if(w>packTareKg_(bp)) w -= packTareKg_(bp); // the empty box, once someone has weighed one
   const r = w/std;
   if(r>=SCALE_NORMAL_LOW-1e-9 && r<=SCALE_NORMAL_HIGH+1e-9) return std;
   return Math.round(w*1000)/1000;
@@ -7980,16 +8011,16 @@ const WEIGHT_OFF_PCT = 0.05;
 function weighedLines_(days){
   const from = new Date(todaySA()+"T00:00:00Z"); from.setUTCDate(from.getUTCDate()-(days-1)); const f = from.toISOString().slice(0,10);
   return (DATA.purchaseCosts||[]).filter(p=> p.baseProduct && Number(p.weighedKg)>0 && String(p.receivedDate||"")>=f && !isNotReceived(p)).map(p=>{
-    const bp = p.baseProduct, std = Number(productUnitKg_(bp))||0, per = Number(p.weighedKg)/(Number(p.weighedPacks)||1);
-    const noLabel = noLabelProduct_(bp), typed = Number(p.packKg)||0, conv = hasPack_(p);
+    const bp = p.baseProduct, std = Number(productUnitKg_(bp))||0, gross = Number(p.weighedKg)/(Number(p.weighedPacks)||1), per = gross>packTareKg_(bp) ? gross-packTareKg_(bp) : gross; // less the empty box
+    const noLabel = noLabelProduct_(bp), conv = hasPack_(p), typed = !conv && Number(p.packKg)>0 && packKgFromScale_(bp, gross)===std ? std : Number(p.packKg)||0;
     const ref = noLabel ? std : (typed || std); // what this pack should weigh: the size it was counted as (a bunch or a melon has none: the standard)
     const packs = Number(physQty(p))||0, cost = hasCostValue(p) && Number(p.receivedCost)>0 ? Number(p.receivedCost) : null;
     const sizeOff = !noLabel && typed>0 && std>0 && Math.abs(typed/std-1)>0.02;
     const total = cost!==null ? cost*(Number(p.receivedQty)||0) : null;
-    return {p, bp, std, per, ref, typed, noLabel, conv, packs, cost, sizeOff,
+    return {p, bp, std, gross, per, ref, typed, noLabel, conv, packs, cost, sizeOff,
       diff: ref>0 ? per/ref-1 : null,
-      exact: !noLabel && std>=1 && Math.abs(per-std)<0.0005, bigPack: !noLabel && std>=1,
-      own: sizeOff && Math.abs(per-typed)<0.0005, // another size, counted at the weight itself: nothing to compare it with
+      exact: !noLabel && std>=1 && Math.abs(gross-std)<0.0005, bigPack: !noLabel && std>=1,
+      own: sizeOff && (Math.abs(per-typed)<0.0011 || Math.abs(gross-typed)<0.0011), // another size, counted at the weight itself: nothing to compare it with
       notInCost: sizeOff && !conv && cost!==null, counted: noLabel && conv,
       kgCost: total!==null && packs>0 ? total/(packs*per) : null,
       // paid for the full kg, got less: worked out from the one pack that was weighed
@@ -7998,6 +8029,109 @@ function weighedLines_(days){
       ratio: noLabel ? (std>0 ? per/(conv ? Number(p.packSize)/Number(p.basePackSize) : 1)/std : null) : (ref>0 ? per/ref : null)};
   }).sort((a,b)=> String(b.p.receivedDate).localeCompare(String(a.p.receivedDate)) || String(b.p.receivedTime||"").localeCompare(String(a.p.receivedTime||"")));
 }
+// ---- Recommended standard weights (owner, 24 Dec 2026: "a recommended standard weight update section when the average receiving weight
+// over a certain period of time shows a consistent difference to the standard weight") ----
+// Consistent = enough deliveries on enough different days, nearly all off in the SAME direction, and close to one another. A product
+// that comes in all sizes (melons of 6 to 14kg) never gets a recommendation: no single weight fits it.
+const REC = {off:0.05, deliveries:5, days:3, share:0.8, side:0.02, near:0.15};
+function recRound_(v){ return v>=1 ? Math.round(v*10)/10 : Math.round(v*200)/200; }
+function isWeightUnit_(u){ return /(^|\s)KG$/.test(String(u||"").trim().toUpperCase()); }
+function weightRecs_(days){
+  const by = new Map();
+  weighedLines_(days).forEach(l=> (by.get(l.bp) || by.set(l.bp, []).get(l.bp)).push(l));
+  const out = [];
+  by.forEach((ls, bp)=>{
+    const std = ls[0].std, n = ls.length; if(!(std>0) || n<2) return;
+    const avg = ls.reduce((a,l)=> a+l.per, 0)/n, gross = ls.reduce((a,l)=> a+l.gross, 0)/n, off = avg/std-1;
+    if(Math.abs(off)<REC.off) return;
+    const nDays = new Set(ls.map(l=> l.p.receivedDate)).size;
+    const side = ls.filter(l=> (l.per/std-1)*Math.sign(off)>=REC.side).length/n, near = ls.filter(l=> Math.abs(l.per/avg-1)<=REC.near).length/n;
+    const min = Math.min(...ls.map(l=> l.gross)), max = Math.max(...ls.map(l=> l.gross));
+    const why = near<REC.share ? "sizes vary too much for one standard" : side<REC.share ? "only "+Math.round(side*n)+" of "+n+" deliveries differ" : n<REC.deliveries ? n+" of "+REC.deliveries+" deliveries so far" : nDays<REC.days ? "on "+nDays+" of "+REC.days+" days so far" : "";
+    const noBox = noLabelProduct_(bp), known = Object.prototype.hasOwnProperty.call(DATA.packTareKg||{}, bp);
+    const draft = tareDraft[bp]!==undefined ? String(tareDraft[bp]).trim().replace(",", ".") : null;
+    const typed = draft!==null && draft!=="" && isFinite(Number(draft)) && Number(draft)>=0 && Number(draft)<gross ? Number(draft) : null;
+    const tare = noBox ? 0 : typed!==null ? typed : packTareKg_(bp), net = gross-tare, to = recRound_(net);
+    out.push({bp, std, n, nDays, gross, min, max, off, why, noBox, tare, typed, to, changes: Math.abs(net/std-1)>=REC.off && to!==std,
+      // the scale read the box too: a HIGHER standard makes the app price lower, so the empty box must be weighed first (0 is an answer)
+      needBox: !noBox && gross>std && !known && typed===null, badBox: draft!==null && draft!=="" && typed===null});
+  });
+  return out.sort((a,b)=> (a.why?1:0)-(b.why?1:0) || Math.abs(b.off)-Math.abs(a.off) || a.bp.localeCompare(b.bp));
+}
+// Puts the new standard on d (the data itself, or a copy to see what prices would do). Every item of the product sold per KG moves by the
+// same %: a sliced item's factor is the box less its waste (4kg box, 3.2kg sliced), so it follows the box.
+function putStdWeight_(d, rec){
+  const isu = itemSetupUnitKg_(rec.bp).kg, k = rec.to/(isu||rec.std), items = [];
+  d.itemSetup = d.itemSetup.map(it=>{
+    if(it.baseProduct!==rec.bp || !isWeightUnit_(it.sellingUnit) || !(Number(it.conversionFactor)>0)) return it;
+    const f = Number(it.conversionFactor), nf = Math.round(f*k*1000)/1000; items.push({item:it.item, from:f, to:nf});
+    return Object.assign({}, it, {conversionFactor:nf});
+  });
+  const typed = Object.assign({}, d.productUnitKg||{});
+  if(isu>0) delete typed[rec.bp]; else typed[rec.bp] = rec.to; // no KG item to hold it: it stays a typed weight
+  d.productUnitKg = typed;
+  return items;
+}
+// What the KG item's suggested price becomes with every ready change made (products don't affect one another, so one run does them all).
+function recPrices_(recs){
+  const todo = recs.filter(r=> !r.why && !r.needBox && r.changes); if(!todo.length) return new Map();
+  const keep = DATA, keepCache = psAsOfCache_, d = Object.assign({}, DATA, {purchaseCosts: DATA.purchaseCosts.map(p=> Object.assign({}, p))});
+  const out = new Map();
+  try{
+    todo.forEach(r=> putStdWeight_(d, r));
+    DATA = d; psAsOfCache_ = {}; rebaseReceipts_(d);
+    pricingSuggestionsComputed().forEach(r=> out.set(r.item, r.suggestedPrice));
+  } finally { DATA = keep; psAsOfCache_ = keepCache; }
+  return out;
+}
+function saveStdWeight_(bp){
+  const rec = weightRecs_(recDays).find(r=> r.bp===bp);
+  if(!rec || rec.why || rec.needBox || rec.badBox) return;
+  const kg = v=> String(Math.round(v*1000)/1000)+"kg", keys = [];
+  if(rec.changes){
+    const probe = Object.assign({}, DATA), items = putStdWeight_(probe, rec);
+    if(!confirm("Change the standard weight of "+bp+" from "+kg(rec.std)+" to "+kg(rec.to)+"?\n\n"
+      + (items.length ? "These items in Item Setup change with it:\n"+items.slice(0,12).map(i=> "• "+i.item+": "+i.from+" → "+i.to).join("\n")+(items.length>12 ? "\n… and "+(items.length-12)+" more" : "")+"\n\n" : "")
+      + "Costs and suggested prices follow straight away. Nothing goes to Sage until you send prices.\nThe Shopping List's average sales catch up as new sales days come in.")) return;
+    DATA.itemSetup = probe.itemSetup; DATA.productUnitKg = probe.productUnitKg; keys.push("itemSetup", "productUnitKg");
+  }
+  if(rec.typed!==null){ DATA.packTareKg = Object.assign({}, DATA.packTareKg||{}, {[bp]: rec.typed}); keys.push("packTareKg"); }
+  if(!keys.length) return;
+  delete tareDraft[bp];
+  psAsOfCache_ = {}; rebaseReceipts_(DATA);
+  persist(rec.changes ? bp+" is now "+kg(rec.to) : "Empty box weight saved for "+bp, keys);
+  render();
+}
+function renderWeightRecs_(priceBy, kg, pct){
+  const recs = weightRecs_(recDays), ready = recs.filter(r=> !r.why), wait = recs.filter(r=> r.why), after = recPrices_(recs);
+  const can = userCanAccessTab(currentUser, "itemsetup") && tareOnServer_;
+  const cells = r=> `<td><b>${esc(r.bp)}</b></td>
+      <td class="num">${kg(r.std)}</td>
+      <td class="num"><b>${kg(r.gross)}</b><div class="helptext">${r.n} deliveries${r.min!==r.max ? ` · ${kg(r.min)} to ${kg(r.max)}` : ""}</div></td>`;
+  const rows = ready.map((r,i)=>{
+    const item = itemSetupUnitKg_(r.bp).item, now = item && priceBy.get(item) ? priceBy.get(item).suggestedPrice : null, then = item ? after.get(item) : null;
+    const act = !can ? `<span class="helptext">Ask the owner to change it</span>` : r.needBox ? `<span class="helptext">Weigh an empty one first</span>` : r.badBox ? `<span class="helptext" style="color:var(--critical);">Check the empty weight</span>`
+      : r.changes ? `<button class="btn primary small" data-rec-save="${esc(r.bp)}">Change to ${kg(r.to)}</button>` : r.typed!==null ? `<button class="btn small" data-rec-save="${esc(r.bp)}">Save box weight</button><div class="helptext">the box explains the difference</div>` : "";
+    return `<tr>${cells(r)}
+      <td class="num">${r.noBox ? `<span class="helptext">—</span>` : can ? `<input class="rowinput num" id="recTare${i}" data-rec-tare="${esc(r.bp)}" type="text" inputmode="decimal" value="${esc(tareDraft[r.bp]!==undefined ? tareDraft[r.bp] : Object.prototype.hasOwnProperty.call(DATA.packTareKg||{}, r.bp) ? DATA.packTareKg[r.bp] : "")}" placeholder="kg" style="max-width:80px;">` : (r.tare ? kg(r.tare) : "—")}</td>
+      <td class="num"><b>${r.needBox || !r.changes ? "—" : kg(r.to)}</b>${r.needBox || !r.changes ? "" : `<div class="helptext">${pct(r.to/r.std-1)}</div>`}</td>
+      <td class="num">${now ? money(now) : "—"}${then && !r.needBox && r.changes ? ` → <b style="${then>now ? "color:var(--critical);" : ""}">${money(then)}</b>` : ""}</td>
+      <td>${act}</td></tr>`; }).join("");
+  return `<div class="card" id="weightRecsCard">
+      <div class="cardhead"><div><h3>Recommended standard weights${ready.length ? ` <span class="chip warn">${ready.length}</span>` : ""}</h3><div class="desc">Products whose average weight at Receiving is steadily ${Math.round(REC.off*100)}% or more away from the standard: at least ${REC.deliveries} deliveries on ${REC.days} different days, nearly all off in the same direction. The scale reads the box too, so when it says heavier, weigh an empty box and type it (0 if there is nothing to take off). It is then taken off every weight of that product. Changing a standard changes the KG item and its cut items in Item Setup.</div></div>
+        <div class="field" style="min-width:130px;"><label>Average over</label><select id="recDaysSel">${[14,30,60,90].map(d=> `<option value="${d}" ${d===recDays?"selected":""}>Last ${d} days</option>`).join("")}</select></div></div>
+      <div class="cardbody" style="padding:0;">
+        ${ready.length ? `<div class="tablewrap" style="border:none;border-radius:0;"><table>
+          <thead><tr><th>Base product</th><th class="num">Standard now</th><th class="num">Average on the scale</th><th class="num">Empty box</th><th class="num">Recommended</th><th class="num" title="The suggested price of the item sold per KG, now and after the change">Price per kg</th><th></th></tr></thead>
+          <tbody>${rows}</tbody></table></div>` : `<div class="empty">No standard weight needs changing yet.${wait.length ? " "+wait.length+" product"+(wait.length===1 ? " is" : "s are")+" being watched." : ""}</div>`}
+        ${wait.length ? `<details id="recWait" ${recWaitOpen?"open":""} style="border-top:1px solid var(--line);"><summary style="cursor:pointer;padding:10px 18px;font-weight:600;">Being watched (${wait.length})</summary>
+          <div class="tablewrap" style="border:none;border-radius:0;max-height:45vh;overflow-y:auto;"><table>
+          <thead><tr><th>Base product</th><th class="num">Standard now</th><th class="num">Average on the scale</th><th class="num">Difference</th><th>Not recommended yet because</th></tr></thead>
+          <tbody>${wait.map(r=> `<tr>${cells(r)}<td class="num">${pct(r.off)}</td><td>${esc(r.why)}</td></tr>`).join("")}</tbody></table></div></details>` : ""}
+      </div>
+    </div>`;
+}
+let recWaitOpen = false;
 function renderWeights_(priceRows){
   const lines = weighedLines_(weightsDays), byBp = new Map();
   lines.forEach(l=> (byBp.get(l.bp) || byBp.set(l.bp, []).get(l.bp)).push(l));
@@ -8042,7 +8176,7 @@ function renderWeights_(priceRows){
     return `<tr data-weights-product="${esc(o.bp)}" style="cursor:pointer;${weightsProduct===o.bp?"background:var(--accent-soft);":""}" title="Show this product's deliveries below">
       <td><b>${esc(o.bp)}</b>${sizes.length ? `<div class="helptext" style="color:var(--warn);">${esc(sizes.map(kg).join(", "))} at Receiving</div>` : ""}</td>
       <td class="num">${o.std>0 ? kg(o.std) : "—"}<div class="helptext">${u==="each" ? "each" : "a "+esc(u)}</div></td>
-      <td class="num" style="color:${o.diff===null?"inherit":col(o.diff)};font-weight:600;">${o.diff===null ? "—" : Math.abs(o.diff)<0.0005 ? "same" : pct(o.diff)}<div class="helptext" style="font-weight:400;white-space:nowrap;">${o.ls.length} weighed</div>${o.last===null || Math.abs(o.last)<0.0005 ? "" : `<div class="helptext" style="font-weight:400;white-space:nowrap;">last ${kg(o.ls[0].per)}</div>`}</td>
+      <td class="num" style="color:${o.diff===null?"inherit":col(o.diff)};font-weight:600;">${o.diff===null ? "—" : Math.abs(o.diff)<0.0005 ? "same" : pct(o.diff)}<div class="helptext" style="font-weight:400;white-space:nowrap;">${o.ls.length} weighed</div>${o.last===null || Math.abs(o.last)<0.0005 ? "" : `<div class="helptext" style="font-weight:400;white-space:nowrap;">last ${kg(o.ls[0].gross)}</div>`}</td>
       <td class="num">${o.kgNow!==undefined ? money(o.kgNow) : "—"}</td>
       <td class="num">${o.r && o.r.currentPrice>0 ? money(o.r.currentPrice) : "—"}</td>
       <td class="num">${o.gpNow!==undefined && o.gpNow!==null ? fmtNum(o.gpNow*100,1)+"%" : "—"}</td>
@@ -8062,7 +8196,7 @@ function renderWeights_(priceRows){
       <td>${esc(p.receivedBy||"—")}</td>
       <td class="num">${fmtNum(l.packs, l.packs%1?1:0)}</td>
       <td class="num">${l.ref>0 ? kg(l.ref) : "—"}${l.noLabel ? `<div class="helptext">standard</div>` : ""}</td>
-      <td class="num"><b>${kg(l.per)}</b></td>
+      <td class="num"><b>${kg(l.gross)}</b>${l.gross>l.per ? `<div class="helptext">${kg(l.per)} without the box</div>` : ""}</td>
       <td class="num" style="color:${l.diff===null?"inherit":col(l.diff)};">${l.diff===null ? "—" : l.own ? `<span class="helptext">another size</span>` : l.exact ? `<span class="helptext">exactly normal</span>` : pct(l.diff)}</td>
       <td class="num">${l.kgCost!==null ? money(round2(l.kgCost)) : `<span class="helptext">not priced yet</span>`}</td>
       <td>${notes.join(" ")}</td>
@@ -8077,6 +8211,7 @@ function renderWeights_(priceRows){
       ${tile("exact", T.exact[0], exact.length, T.exact[1], sub.exact)}
       ${tile("", "Products weighed", prods.length, "inherit", lines.length+" deliveries · show all")}
     </div>
+    ${renderWeightRecs_(priceBy, kg, pct)}
     <div class="card">
       <div class="cardhead">
         <div><h3>Products against their standard weight</h3><div class="desc">Your <b>standard</b> weight (what prices are worked out on) against the <b>scale</b> at Receiving. The market statement's weights are not used. A weight from 15% under to 25% over the standard counts as a normal pack; anything else is taken as another size and converted. Cost, price and GP are for the item sold per KG; cut items sold by weight move by the same %. "GP at scale" shows what you really make at the weight on the scale, and "Price needed" the price that keeps your margin when packs are lighter. It is a guide: <b>nothing here changes a price</b>. Heavier on the scale can simply be the box or crate. Click a product to see its deliveries.</div></div>
@@ -9765,7 +9900,7 @@ function wireTabEvents(){
         next[bp] = Number(v);
       });
       if(bad){ toast("The weight for "+bad+" must be above 0 kg"); return; }
-      DATA.productUnitKg = next;
+      DATA.productUnitKg = next; rebaseReceipts_(DATA);
       swSave.disabled = true; swSave.textContent = "Saving…";
       persist("Typed weights saved", ["productUnitKg"]);
     });
@@ -9880,6 +10015,7 @@ function wireTabEvents(){
           it.conversionFactor = null;
         }
       });
+      rebaseReceipts_(DATA); // a standard weight may have changed
       persist("Item Setup saved", ["itemSetup","baseProductCategories"]);
     });
     document.querySelectorAll("[data-del-item]").forEach(b=>{
@@ -10209,6 +10345,10 @@ function wireTabEvents(){
       wRedraw(()=>{ const c = document.getElementById("weightsLines"); if(weightsProduct && c) c.scrollIntoView({behavior:"smooth", block:"start"}); });
     }));
     const wClear = document.getElementById("weightsProductClear"); if(wClear) wClear.addEventListener("click", ()=>{ weightsProduct = ""; wRedraw(); });
+    const recSel = document.getElementById("recDaysSel"); if(recSel) recSel.addEventListener("change", e=>{ recDays = Number(e.target.value)||30; wRedraw(); });
+    const recWait = document.getElementById("recWait"); if(recWait) recWait.addEventListener("toggle", ()=>{ recWaitOpen = recWait.open; });
+    document.querySelectorAll("[data-rec-tare]").forEach(el=> el.addEventListener("input", ()=>{ tareDraft[el.dataset.recTare] = el.value; render(); }));
+    document.querySelectorAll("[data-rec-save]").forEach(b=> b.addEventListener("click", ()=> saveStdWeight_(b.dataset.recSave)));
     const wSearch = document.getElementById("weightsSearchBox"); if(wSearch) wSearch.addEventListener("input", e=>{ weightsSearch = e.target.value; render(); });
     const wDays = document.getElementById("weightsDaysSel"); if(wDays) wDays.addEventListener("change", e=>{ weightsDays = Number(e.target.value)||30; wRedraw(); });
     const priceSearchEl = document.getElementById("sellingPriceSearchBox"), priceCatEl = document.getElementById("sellingPriceCategoryFilterSel");
