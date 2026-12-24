@@ -616,6 +616,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.24a  — Price Export is split into five sections with buttons across the top, one shown at a time, so there is far less scrolling (owner, 24 Dec 2026): Send to Sage (date, push, cost file, the day's export list, manual price file), Check Sage, Suggested prices (each item's margin and Min price, with its own Save button; the long list scrolls inside its own box), Margins & wastage, and Sent record (download record + prices sent). The three tiles on Suggested prices now filter the list when clicked. Leaving a section with typed changes that are not saved asks first. A flagged day in the download record opens that day.
 //  v2026.12.22a  — Market Product Mapping: Tshwane lines now fill in their own size like JHB ones. Tshwane's pack code ends in the pack's kg (AJ10 = 10kg bag, AT20 = 20kg, DH5 = 5kg), so once a Base Product is picked the size is that kg ÷ the product's standard weight (Leeks - KG: DH5 = 5). Sizes already typed for Tshwane lines are left as they are and are not flagged.
 //  v2026.12.19c  — Price Export opens and responds faster: its price workings for the last two weeks are now kept until the data changes, instead of being worked out again on every click, and numbers are formatted faster across the app. Same figures.
 //  v2026.12.19b  — No approval any more for stock booked in at Receiving with no order on file (owner, 19 Dec 2026: "receiving without an order doesn't need approval"). The "No order – awaiting approval" tile and Approve buttons are gone from Confirm Prices; such lines just say "No order on file" wherever they show. A buyer still confirms their price on Confirm Prices as usual.
@@ -694,7 +695,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.22a";
+const APP_VERSION = "v2026.12.24a";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -766,6 +767,17 @@ let stockVarianceAsOfDate = "";
 // inline "Update price" form open (mirrors shoppingIssueEditing's Set-of-keys pattern).
 let sellingPriceCategoryFilter = "";
 let sellingPriceSearch = "";
+let sellingPriceTile = ""; // Suggested prices tiles: "" | priced | deal | nocost
+let sellingPriceSection = "export"; // which section of Price Export is open
+const PRICE_SECTIONS = {export:"Send to Sage", check:"Check Sage", prices:"Suggested prices", margins:"Margins & wastage", sent:"Sent record"};
+// Opens a section from the top. Typed-but-unsaved margins live only on the screen, so ask before leaving them.
+function openPriceSection_(k){
+  if(hasUnsavedInlineEdit() && !confirm("You have changes on this section that aren't saved.\n\nLeave without saving them?")) return false;
+  sellingPriceSection = k;
+  setSyncBusy(true);
+  setTimeout(()=>{ try{ render(); document.querySelectorAll("#main .tablewrap").forEach(el=>{ el.scrollTop = 0; }); window.scrollTo(0,0); } finally{ setSyncBusy(false); } }, 30);
+  return true;
+}
 let sellingCsvDate = yesterdaySA(); // Price Export: the purchase date the file covers — defaults to the day that is actually downloadable // Selling Prices: which day's moved prices the Selling Prices CSV covers
 const SAGE_MAX_COST_LINES = 500; // the Average Cost file is light (3 columns) — one file unless it passes Sage's 500-line limit
 const SAGE_MAX_IMPORT_LINES = 150; // Lines per Sage import file. Sage's hard limit is 500, but a 500-line price-list file (every list, Excl + Incl) makes Sage's server time out (504), so files are split into smaller parts
@@ -7957,6 +7969,7 @@ function renderMarketStatements(){
 // (both can see and adjust it — Shane's call, not Owner-only).
 function renderSellingPrices(){
   const plan = DATA.pricingPlan || {};
+  const sec = PRICE_SECTIONS[sellingPriceSection] ? sellingPriceSection : "export"; // only the open section is built (see PRICE_SECTIONS)
   const rows = pricingSuggestionsComputed();
   const categories = Array.from(new Set(rows.map(r=>r.category))).sort();
   const categoryFilterOptions = `<option value="">All categories</option>` +
@@ -8015,7 +8028,7 @@ function renderSellingPrices(){
     </tr>`).join("");
   // Sorted by the purchase date each file was for, newest first (then by when it was downloaded).
   const dlHistory = (DATA.costCsvDownloads||[]).slice().sort((a,b)=> String(b.exportDate||"").localeCompare(String(a.exportDate||"")) || (String(b.downloadedDate)+String(b.downloadedTime)).localeCompare(String(a.downloadedDate)+String(a.downloadedTime)));
-  const dlStrip = Array.from({length:14}, (_,i)=>{
+  const dlStrip = sec!=="sent" ? "" : Array.from({length:14}, (_,i)=>{
     const dd = new Date(todaySA()+"T00:00:00Z"); dd.setUTCDate(dd.getUTCDate()-i);
     const d = dd.toISOString().slice(0,10); // a PURCHASE date (South African calendar day)
     const got = costCsvDownloadsFor(d);
@@ -8025,7 +8038,7 @@ function renderSellingPrices(){
       const st = hadPurchases ? priceExportStatus_(d, rows) : null;
       // a flagged day says what is wrong (an item stuck in one company, or costs that changed) and opens that day when clicked
       if(st && st.companies.some(c=>c.stale)) return `<span class="chip warn" data-dlday="${esc(d)}" style="cursor:pointer;" title="${esc(priceExportStaleTip_(st))}">${esc("⚠ " + label + " · " + priceExportStaleChip_(st))}</span>`;
-      if(st && sageVerifyNeeded_(d) && st.companies.some(c=>c.unverified)) return `<span class="chip warn" data-dlday="${esc(d)}" style="cursor:pointer;" title="Click to open this day">${esc("⚠ " + label + " · not checked in Sage")}</span>`;
+      if(st && sageVerifyNeeded_(d) && st.companies.some(c=>c.unverified)) return `<span class="chip warn" data-dlday="${esc(d)}" data-dlsec="check" style="cursor:pointer;" title="Click to check this day against Sage">${esc("⚠ " + label + " · not checked in Sage")}</span>`;
       return chip("✓ " + label + " · " + got.map(g=>g.downloadedBy||"?").filter((v,ix,a)=>a.indexOf(v)===ix).join("/"), "good");
     }
     if(!hadPurchases) return chip("– " + label, "neutral");
@@ -8054,7 +8067,8 @@ function renderSellingPrices(){
     return chip("Flat", "neutral");
   };
 
-  const tableRows = filtered.map(r=>{
+  const tileRows = sellingPriceTile==="priced" ? filtered.filter(r=> r.suggestedPrice!==null) : sellingPriceTile==="deal" ? filtered.filter(r=> r.isGoodDeal) : sellingPriceTile==="nocost" ? filtered.filter(r=> r.suggestedPrice===null) : filtered;
+  const tableRows = sec!=="prices" ? "" : tileRows.map(r=>{
     const marginSourceNote = r.marginSource==="item" ? "" : r.marginSource==="category" ? `<span class="helptext"> (category)</span>` : `<span class="helptext"> (default)</span>`;
     const deltaHtml = r.priceDelta===null ? "" :
       r.priceDelta===0 ? `<div class="helptext">same as today's price</div>` :
@@ -8092,7 +8106,7 @@ function renderSellingPrices(){
   // an unfiltered "Update all shown" is still fully visible (the card already scrolls at 400px tall).
   const RECENT_QUOTES_LIMIT = 500;
   const filteredItemNames = new Set(filtered.map(r=>r.item));
-  const matchingQuotes = (DATA.priceQuotes||[]).filter(q=> filteredItemNames.has(q.item));
+  const matchingQuotes = sec!=="sent" ? [] : (DATA.priceQuotes||[]).filter(q=> filteredItemNames.has(q.item));
   const recentQuotes = matchingQuotes.slice().sort((a,b)=> (b.date||"").localeCompare(a.date||"") || (b.time||"").localeCompare(a.time||"")).slice(0, RECENT_QUOTES_LIMIT);
   const recentRows = recentQuotes.map(q=> `
     <tr>
@@ -8104,18 +8118,9 @@ function renderSellingPrices(){
       <td>${esc(q.setBy||"")}</td>
     </tr>`).join("");
 
-  return `
-    <div class="pagehead">
-      <div><h2>Sage Price Export</h2><p>Selling prices and costs for the items <b>received</b> on one date. Available from the next day, once every received delivery is price-confirmed. Price = cost + wastage buffer + target margin, rounded up to 50c, never below the item's Min price.</p></div>
-      <div class="actions">
-        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
-          <div class="field" style="min-width:170px;"><label>Received date</label><input type="date" id="sellingCsvDate" value="${esc(sellingCsvDate)}"></div>
-          ${canPushSage_() ? `<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;"><span class="helptext" style="align-self:center;">1. Selling prices:</span><button class="btn primary" data-sagepush="both" ${canCostDownload?"":`disabled title="${esc(costTitle)}"`}>Push to ${Object.values(SAGE_COMPANIES).map(c=>esc(c.name)).join(" + ")}…</button></div>` : `<div class="helptext" style="max-width:420px;text-align:right;">Pushing selling prices straight into Sage isn't available for your login — use "Manual price file" below.</div>`}
-          <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;"><span class="helptext" style="align-self:center;">${canPushSage_() ? "2. " : ""}Average cost:</span>${costButtons}</div>
-          <div class="helptext" style="max-width:440px;text-align:right;">Selling prices go into Sage after a preview. Sage won't accept an average cost from outside, so the cost file is still imported with Sage's Average Cost import.</div>
-        </div>
-      </div>
-    </div>
+  // One section at a time (owner, 24 Dec 2026: "add sub headings in pricing, the page is long to scroll").
+  const secHtml = {
+    export: ()=> `
     ${tooEarly ? `<div class="banner critical">🔒 The price export for ${esc(exportDate||"this date")} can only be downloaded from the next calendar day, so every delivery has the chance to be received and priced first. Pick an earlier purchase date.</div>` : ""}
     ${(!tooEarly && unpricedLines.length) ? `<div class="banner critical"><span>🔒 ${unpricedLines.length} received line${unpricedLines.length===1?"":"s"} for ${esc(exportDate)} still need${unpricedLines.length===1?"s":""} a confirmed price (${unpricedLines.slice(0,6).map(p=>esc(p.baseProduct)).filter((v,ix,a)=>a.indexOf(v)===ix).join(", ")}${unpricedLines.length>6?"…":""}). The download unlocks once every received delivery for this date is priced.</span><button class="btn small" data-goto-tab="confirmprices">Go to Confirm Prices →</button></div>` : ""}
     ${tooEarly ? "" : priceExportStaleBanner_(priceExportStatus_(exportDate, rows), exportDate)}
@@ -8126,6 +8131,17 @@ function renderSellingPrices(){
     ${zeroCostRows.length ? `<div class="banner critical">⚠ ${zeroCostRows.length} item${zeroCostRows.length===1?"":"s"} would export at R0 cost — a buy was logged (and received) with no price: ${zeroCostRows.slice(0,6).map(r=>esc(r.item)).join(", ")}${zeroCostRows.length>6?` and ${zeroCostRows.length-6} more`:""}. Download is blocked until a real price is entered in Confirm Prices.</div>` : ""}
     ${jumpRows.length ? `<div class="banner warn">⚠ ${jumpRows.length} price${jumpRows.length===1?"":"s"} moved more than ${Math.round(PRICE_JUMP_WARN_PCT*100)}% since the last export — highlighted below (${jumpRows.slice(0,3).map(r=>esc(r.item)+" "+(r.jumpPct>0?"▲":"▼")+fmtNum(Math.abs(r.jumpPct)*100,0)+"%").join(", ")}${jumpRows.length>3?" …":""}). A check, not a block.</div>` : ""}
     ${(!tooEarly && !movedRows.length) ? `<div class="banner info">ℹ No items had a cost move on ${esc(exportDate||"this date")} (nothing was purchased that day), so there is nothing to export.</div>` : ""}
+    <div class="card">
+      <div class="cardhead"><div><h3>Export for ${esc(exportDate||"—")}</h3><div class="desc">${movedRows.length} row${movedRows.length===1?"":"s"} — exactly what the download contains. Price = the formula price worked out from the Cost in this file (buffered cost + target margin, rounded up to 50c, never below the item's Min price); Cost = the higher of the latest delivery cost and the ${COST_AVG_DAYS}-day average of confirmed delivery prices (up to and including this day), plus the wastage buffer — a rise is passed on at once, a fall comes through gradually; this day's own delivery cost is shown beside it for reference. Rows marked "correcting …" were sent on an earlier day whose cost has since been corrected — they ride along here so this file puts Sage right. Previous price = what was last sent to Sage.</div></div></div>
+      <div class="cardbody" style="padding:0;">
+        <div class="tablewrap" style="border:none;border-radius:0;max-height:420px;overflow-y:auto;">
+          <table>
+            <thead><tr><th>Item code</th><th>Item</th><th class="num">Previous price</th><th class="num">New price</th><th>Change</th><th class="num" title="What is sent to Sage: the higher of the latest delivery cost and the ${COST_AVG_DAYS}-day average of confirmed delivery prices, plus the wastage buffer">Cost</th><th class="num" title="This day's own delivery cost (plus wastage buffer) — for reference only, not sent">This day's delivery</th></tr></thead>
+            <tbody>${movedTableRows || `<tr><td colspan="7" class="empty">Nothing moved on this date.</td></tr>`}</tbody>
+          </table>
+        </div>
+      </div>
+    </div>
     <details class="card" ${(sagePriceListFile || !canPushSage_()) ? "open" : ""}>
       <summary class="cardhead" style="cursor:pointer;list-style:none;"><div><h3>Manual price file (fallback)</h3><div class="desc">The old way: upload a fresh Sage Items export, then download and import a price file. Not needed when you push prices above.</div></div></summary>
       <div class="cardbody">
@@ -8149,18 +8165,32 @@ function renderSellingPrices(){
         ${sagePriceListFile && plMissing.length ? `<div class="banner critical" style="margin-top:10px;">⛔ ${plMissing.length} item${plMissing.length===1?"":"s"} in this export ${plMissing.length===1?"isn't":"aren't"} in the uploaded Items file (${plMissing.slice(0,8).map(r=>esc((r.itemCode||"no code")+" · "+r.item)).join("; ")}${plMissing.length>8?` and ${plMissing.length-8} more`:""}). Their price lists would be zeroed in Sage, so the download is blocked — check the Item code in Item Setup, or re-export the Items list from Sage.</div>` : ""}
       </div>
     </details>
-    ${renderSageCheckCard_(exportDate)}
+`,
+    check: ()=> renderSageCheckCard_(exportDate),
+    prices: ()=> `
+    <div class="cardrow">
+      ${[["priced","Items priced",withSuggestion+" / "+rows.length,"inherit"],["deal","Good deals right now",goodDeals,goodDeals?"var(--good)":"inherit"],["nocost","Missing a cost",noCost,noCost?"var(--warn)":"inherit"]].map(t=> `<div class="stat clickable ${sellingPriceTile===t[0]?"selected":""}" data-price-tile="${t[0]}" title="${sellingPriceTile===t[0]?"Showing these only — click to show all":"Show these in the list below"}" style="${sellingPriceTile===t[0]?"outline:2px solid var(--accent);":""}"><div class="label">${t[1]}</div><div class="value" style="color:${t[3]}">${t[2]}</div></div>`).join("")}
+    </div>
     <div class="card">
-      <div class="cardhead"><div><h3>Export for ${esc(exportDate||"—")}</h3><div class="desc">${movedRows.length} row${movedRows.length===1?"":"s"} — exactly what the download contains. Price = the formula price worked out from the Cost in this file (buffered cost + target margin, rounded up to 50c, never below the item's Min price); Cost = the higher of the latest delivery cost and the ${COST_AVG_DAYS}-day average of confirmed delivery prices (up to and including this day), plus the wastage buffer — a rise is passed on at once, a fall comes through gradually; this day's own delivery cost is shown beside it for reference. Rows marked "correcting …" were sent on an earlier day whose cost has since been corrected — they ride along here so this file puts Sage right. Previous price = what was last sent to Sage.</div></div></div>
+      <div class="cardhead">
+        <div><h3>Suggested prices</h3><div class="desc">One row per sellable item. Actual cost is the latest purchase cost; Buffered cost adds the category wastage buffer (this is the Cost that exports to Sage and what the suggested price is built from); GP % is the exact gross profit on the buffered cost at the rounded suggested price. This is exactly the price the export will use (it is re-worked from each day's cost when you download). Edit a margin % or a "Min price" floor directly (then click Save margins and minimums) — a floor stops the price from dropping below it even on a really good cost deal. "Last sent to Sage" is for comparison only: it shows what the last downloaded export set, and its GP % at today's cost, so you can see if a price you sent earlier has been overtaken by a cost rise.</div></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
+          <div class="field" style="min-width:170px;"><label>Search item</label><input type="text" id="sellingPriceSearchBox" placeholder="Search…" value="${esc(sellingPriceSearch)}"></div>
+          <div class="field" style="min-width:170px;"><label>Filter by category</label><select id="sellingPriceCategoryFilterSel">${categoryFilterOptions}</select></div>
+          <button class="btn primary" data-save-pricing>Save margins and minimums</button>
+        </div>
+      </div>
       <div class="cardbody" style="padding:0;">
-        <div class="tablewrap" style="border:none;border-radius:0;max-height:420px;overflow-y:auto;">
+        <div class="tablewrap" style="border:none;border-radius:0;max-height:70vh;overflow-y:auto;">
           <table>
-            <thead><tr><th>Item code</th><th>Item</th><th class="num">Previous price</th><th class="num">New price</th><th>Change</th><th class="num" title="What is sent to Sage: the higher of the latest delivery cost and the ${COST_AVG_DAYS}-day average of confirmed delivery prices, plus the wastage buffer">Cost</th><th class="num" title="This day's own delivery cost (plus wastage buffer) — for reference only, not sent">This day's delivery</th></tr></thead>
-            <tbody>${movedTableRows || `<tr><td colspan="7" class="empty">Nothing moved on this date.</td></tr>`}</tbody>
+            <thead><tr><th>Item</th><th>Category</th><th class="num" title="The latest delivery's confirmed price — for reference only">Last cost</th><th class="num" title="Average of confirmed delivery prices over the last ${COST_AVG_DAYS} days, weighted by quantity">${COST_AVG_DAYS}-day avg cost</th><th class="num" title="What the price is worked out from and what goes to Sage: the HIGHER of the last cost and the ${COST_AVG_DAYS}-day average, plus the wastage buffer">Cost used</th><th>Trend (${Number(plan.trendWindowDays)||21}d)</th><th>Margin</th><th>Min price</th><th class="num">Suggested price</th><th class="num">GP %</th><th>Last sent to Sage</th></tr></thead>
+            <tbody>${tableRows || `<tr><td colspan="11" class="empty">No items match.</td></tr>`}</tbody>
           </table>
         </div>
       </div>
     </div>
+`,
+    margins: ()=> `
     <div class="card">
       <div class="cardhead"><div><h3>Category wastage buffers</h3><div class="desc">A % markup added on top of average cost for every product in a category, to account for wastage/shrink — affects only the Cost column shown and exported on this page (Quick Buy, Shopping List and Product Mixes are unaffected). Leave blank for no markup.</div></div><button class="btn primary" id="saveSageBuffers">Save buffers</button></div>
       <div class="cardbody">
@@ -8169,6 +8199,23 @@ function renderSellingPrices(){
         </div>
       </div>
     </div>
+    <div class="card">
+      <div class="cardhead"><div><h3>Target margin settings</h3><div class="desc">Margin is % of selling price, worked out on the buffered cost — the actual cost plus the category wastage buffer above (e.g. 35% margin on R10 buffered cost suggests ~R15.38). The GP % shown beside each suggestion is the exact gross profit after rounding the price up to the nearest 50c. "Good deal" bumps the margin further whenever the latest cost is down at least the threshold % against the trailing window average — the saving goes partly to margin instead of straight through to price.</div></div><button class="btn primary" data-save-pricing>Save settings</button></div>
+      <div class="cardbody">
+        <div class="formgrid">
+          <div class="field"><label>Default target margin %</label><input type="number" step="1" min="0" max="90" id="defaultMarginPct" value="${round2((Number(plan.defaultMarginPct)||0)*100)}" data-pristine="${round2((Number(plan.defaultMarginPct)||0)*100)}"></div>
+          <div class="field"><label>Trend window (days)</label><input type="number" step="1" min="3" id="marginTrendWindow" value="${Number(plan.trendWindowDays)||21}" data-pristine="${Number(plan.trendWindowDays)||21}"></div>
+          <div class="field"><label>Good deal threshold (% cost drop)</label><input type="number" step="1" min="0" id="goodDealThresholdPct" value="${round2((Number(plan.goodDealThresholdPct)||0)*100)}" data-pristine="${round2((Number(plan.goodDealThresholdPct)||0)*100)}"></div>
+          <div class="field"><label>Good deal margin bonus %</label><input type="number" step="1" min="0" id="goodDealBonusPct" value="${round2((Number(plan.goodDealBonusPct)||0)*100)}" data-pristine="${round2((Number(plan.goodDealBonusPct)||0)*100)}"></div>
+        </div>
+        <div class="helptext" style="margin-top:10px;">Category overrides below (leave blank to use the default above); an item's own margin can be set on Suggested prices and overrides its category.</div>
+        <div class="formgrid" style="margin-top:10px;">
+          ${marginFields || `<div class="empty">No categories set up yet.</div>`}
+        </div>
+      </div>
+    </div>
+`,
+    sent: ()=> `
     <div class="card">
       <div class="cardhead"><div><h3>Download record</h3><div class="desc">Every price export and cost file download is logged with who and when — the <b>File</b> column says which one (Selling prices or Cost). Each day below is a <strong>received date</strong> (deliveries are exported on the day they arrive, whichever day they were ordered) — ✓ means the price export for that day's buying has been downloaded (whenever it was downloaded), ✗ means it hasn't, – means nothing was received that day. Last 14 purchase dates (today first):</div></div></div>
       <div class="cardbody">
@@ -8179,46 +8226,14 @@ function renderSellingPrices(){
         </table></div>
       </div>
     </div>
-    <div class="cardrow">
-      <div class="stat"><div class="label">Items priced</div><div class="value">${withSuggestion} / ${rows.length}</div></div>
-      <div class="stat"><div class="label">Good deals right now</div><div class="value" style="color:${goodDeals?'var(--good)':'inherit'}">${goodDeals}</div></div>
-      <div class="stat"><div class="label">Missing a cost</div><div class="value small" style="color:${noCost?'var(--warn)':'inherit'}">${noCost}</div></div>
-    </div>
     <div class="card">
-      <div class="cardhead"><div><h3>Target margin settings</h3><div class="desc">Margin is % of selling price, worked out on the buffered cost — the actual cost plus the category wastage buffer above (e.g. 35% margin on R10 buffered cost suggests ~R15.38). The GP % shown beside each suggestion is the exact gross profit after rounding the price up to the nearest 50c. "Good deal" bumps the margin further whenever the latest cost is down at least the threshold % against the trailing window average — the saving goes partly to margin instead of straight through to price.</div></div><button class="btn primary" id="saveSellingPriceSettings">Save settings</button></div>
-      <div class="cardbody">
-        <div class="formgrid">
-          <div class="field"><label>Default target margin %</label><input type="number" step="1" min="0" max="90" id="defaultMarginPct" value="${round2((Number(plan.defaultMarginPct)||0)*100)}" data-pristine="${round2((Number(plan.defaultMarginPct)||0)*100)}"></div>
-          <div class="field"><label>Trend window (days)</label><input type="number" step="1" min="3" id="marginTrendWindow" value="${Number(plan.trendWindowDays)||21}" data-pristine="${Number(plan.trendWindowDays)||21}"></div>
-          <div class="field"><label>Good deal threshold (% cost drop)</label><input type="number" step="1" min="0" id="goodDealThresholdPct" value="${round2((Number(plan.goodDealThresholdPct)||0)*100)}" data-pristine="${round2((Number(plan.goodDealThresholdPct)||0)*100)}"></div>
-          <div class="field"><label>Good deal margin bonus %</label><input type="number" step="1" min="0" id="goodDealBonusPct" value="${round2((Number(plan.goodDealBonusPct)||0)*100)}" data-pristine="${round2((Number(plan.goodDealBonusPct)||0)*100)}"></div>
-        </div>
-        <div class="helptext" style="margin-top:10px;">Category overrides below (leave blank to use the default above); each item's row further down can override its category too.</div>
-        <div class="formgrid" style="margin-top:10px;">
-          ${marginFields || `<div class="empty">No categories set up yet.</div>`}
-        </div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="cardhead">
-        <div><h3>Suggested prices</h3><div class="desc">One row per sellable item. Actual cost is the latest purchase cost; Buffered cost adds the category wastage buffer (this is the Cost that exports to Sage and what the suggested price is built from); GP % is the exact gross profit on the buffered cost at the rounded suggested price. This is exactly the price the export will use (it is re-worked from each day's cost when you download). Edit a margin % or a "Min price" floor directly (both saved with the settings above) — a floor stops the price from dropping below it even on a really good cost deal. "Last sent to Sage" is for comparison only: it shows what the last downloaded export set, and its GP % at today's cost, so you can see if a price you sent earlier has been overtaken by a cost rise.</div></div>
+      <div class="cardhead"><div><h3>Price history (sent to Sage)</h3><div class="desc">Every price sent in a downloaded Price Export for the item(s) currently shown, most recent first (dated by purchase date). Narrow it down with the search or category.</div></div>
         <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
           <div class="field" style="min-width:170px;"><label>Search item</label><input type="text" id="sellingPriceSearchBox" placeholder="Search…" value="${esc(sellingPriceSearch)}"></div>
           <div class="field" style="min-width:170px;"><label>Filter by category</label><select id="sellingPriceCategoryFilterSel">${categoryFilterOptions}</select></div>
         </div>
       </div>
-      <div class="cardbody" style="padding:0;">
-        <div class="tablewrap" style="border:none;border-radius:0;">
-          <table>
-            <thead><tr><th>Item</th><th>Category</th><th class="num" title="The latest delivery's confirmed price — for reference only">Last cost</th><th class="num" title="Average of confirmed delivery prices over the last ${COST_AVG_DAYS} days, weighted by quantity">${COST_AVG_DAYS}-day avg cost</th><th class="num" title="What the price is worked out from and what goes to Sage: the HIGHER of the last cost and the ${COST_AVG_DAYS}-day average, plus the wastage buffer">Cost used</th><th>Trend (${Number(plan.trendWindowDays)||21}d)</th><th>Margin</th><th>Min price</th><th class="num">Suggested price</th><th class="num">GP %</th><th>Last sent to Sage</th></tr></thead>
-            <tbody>${tableRows || `<tr><td colspan="11" class="empty">No items match.</td></tr>`}</tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="cardhead"><div><h3>Price history (sent to Sage)</h3><div class="desc">Every price sent in a downloaded Price Export for the item(s) currently shown, most recent first (dated by purchase date). Use the search/category filter above to narrow this down too.</div></div></div>
-      ${matchingQuotes.length > RECENT_QUOTES_LIMIT ? `<div class="helptext" style="padding:0 16px 12px;">Showing the most recent ${RECENT_QUOTES_LIMIT} of ${matchingQuotes.length} matching records — narrow with search or a category filter above to find an older one.</div>` : ""}
+      ${matchingQuotes.length > RECENT_QUOTES_LIMIT ? `<div class="helptext" style="padding:0 16px 12px;">Showing the most recent ${RECENT_QUOTES_LIMIT} of ${matchingQuotes.length} matching records — narrow with the search or a category to find an older one.</div>` : ""}
       <div class="cardbody" style="padding:0;">
         <div class="tablewrap" style="border:none;border-radius:0;max-height:400px;overflow-y:auto;">
           <table>
@@ -8227,7 +8242,22 @@ function renderSellingPrices(){
           </table>
         </div>
       </div>
-    </div>`;
+    </div>`,
+  };
+  return `
+    <div class="pagehead">
+      <div><h2>Sage Price Export</h2><p>Selling prices and costs for the items <b>received</b> on one date. Available from the next day, once every received delivery is price-confirmed. Price = cost + wastage buffer + target margin, rounded up to 50c, never below the item's Min price.</p></div>
+      ${sec==="export" ? `<div class="actions">
+        <div style="display:flex;flex-direction:column;align-items:flex-end;gap:8px;">
+          <div class="field" style="min-width:170px;"><label>Received date</label><input type="date" id="sellingCsvDate" value="${esc(sellingCsvDate)}"></div>
+          ${canPushSage_() ? `<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;"><span class="helptext" style="align-self:center;">1. Selling prices:</span><button class="btn primary" data-sagepush="both" ${canCostDownload?"":`disabled title="${esc(costTitle)}"`}>Push to ${Object.values(SAGE_COMPANIES).map(c=>esc(c.name)).join(" + ")}…</button></div>` : `<div class="helptext" style="max-width:420px;text-align:right;">Pushing selling prices straight into Sage isn't available for your login — use "Manual price file" below.</div>`}
+          <div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;"><span class="helptext" style="align-self:center;">${canPushSage_() ? "2. " : ""}Average cost:</span>${costButtons}</div>
+          <div class="helptext" style="max-width:440px;text-align:right;">Selling prices go into Sage after a preview. Sage won't accept an average cost from outside, so the cost file is still imported with Sage's Average Cost import.</div>
+        </div>
+      </div>` : sec==="check" ? `<div class="actions"><div class="field" style="min-width:170px;"><label>Received date</label><input type="date" id="sellingCsvDate" value="${esc(sellingCsvDate)}"></div></div>` : ""}
+    </div>
+    <div class="subtabs" role="tablist" aria-label="Price Export sections">${Object.keys(PRICE_SECTIONS).map(k=> `<button class="subtab ${k===sec?"active":""}" data-price-section="${k}" role="tab" aria-selected="${k===sec}">${esc(PRICE_SECTIONS[k])}</button>`).join("")}</div>
+    ${secHtml[sec]()}`;
 }
 
 // ---------- Stock Take ----------
@@ -8781,7 +8811,7 @@ function wireGotoTabs_(){
       setSyncBusy(true);
       setTimeout(()=>{
         try{
-          applyGotoAction_(action); setCurrentTab(tab); render();
+          applyGotoAction_(action); setCurrentTab(tab); if(tab==="sellingprices") sellingPriceSection = "export"; render();
           // a tile whose list is further down the same page (Over-suggested buys on the Operations Dashboard) scrolls to it
           const anchor = action && document.querySelector('[data-goto-anchor="'+action+'"]');
           if(anchor) anchor.scrollIntoView({behavior:"smooth", block:"start"});
@@ -10031,9 +10061,19 @@ function wireTabEvents(){
   }
 
   if(currentTab==="sellingprices"){
-    document.getElementById("sellingPriceSearchBox").addEventListener("input", (e)=>{ sellingPriceSearch = e.target.value; render(); });
-    document.getElementById("sellingPriceCategoryFilterSel").addEventListener("change", (e)=>{ sellingPriceCategoryFilter = e.target.value; render(); });
-    document.getElementById("saveSellingPriceSettings").addEventListener("click", ()=>{
+    document.querySelectorAll("[data-price-section]").forEach(b=> b.addEventListener("click", ()=>{ if(b.dataset.priceSection!==sellingPriceSection) openPriceSection_(b.dataset.priceSection); }));
+    document.querySelectorAll("[data-price-tile]").forEach(el=> el.addEventListener("click", ()=>{
+      if(hasUnsavedInlineEdit() && !confirm("You have changes here that aren't saved.\n\nLeave without saving them?")) return;
+      sellingPriceTile = sellingPriceTile===el.dataset.priceTile ? "" : el.dataset.priceTile;
+      setSyncBusy(true); setTimeout(()=>{ try{ render(); } finally{ setSyncBusy(false); } }, 30);
+    }));
+    const priceSearchEl = document.getElementById("sellingPriceSearchBox"), priceCatEl = document.getElementById("sellingPriceCategoryFilterSel");
+    if(priceSearchEl) priceSearchEl.addEventListener("input", (e)=>{ sellingPriceSearch = e.target.value; render(); });
+    if(priceCatEl) priceCatEl.addEventListener("change", (e)=>{ sellingPriceCategoryFilter = e.target.value; render(); });
+    // Two Save buttons share this: Margins & wastage (default + category margins) and Suggested prices (each item's margin / min price).
+    // Only the section on screen has its boxes, so the default settings are read only when they are there.
+    document.querySelectorAll("[data-save-pricing]").forEach(btn=> btn.addEventListener("click", ()=>{
+      if(document.getElementById("defaultMarginPct")){
       const defRaw = Number(document.getElementById("defaultMarginPct").value);
       DATA.pricingPlan.defaultMarginPct = (defRaw>=0 && defRaw<90) ? defRaw/100 : 0.35;
       const winRaw = Number(document.getElementById("marginTrendWindow").value);
@@ -10042,6 +10082,7 @@ function wireTabEvents(){
       DATA.pricingPlan.goodDealThresholdPct = (threshRaw>=0) ? threshRaw/100 : 0;
       const bonusRaw = Number(document.getElementById("goodDealBonusPct").value);
       DATA.pricingPlan.goodDealBonusPct = (bonusRaw>=0) ? bonusRaw/100 : 0;
+      }
       document.querySelectorAll("[data-catmargin-input]").forEach(inp=>{
         const cat = inp.dataset.catmarginInput;
         const v = inp.value.trim();
@@ -10065,11 +10106,11 @@ function wireTabEvents(){
         else DATA.itemMinPrice[item] = Math.max(0, Number(v)||0);
       });
       persist("Pricing settings saved", ["pricingPlan","categoryMarginPct","itemMarginPct","itemMinPrice"]);
-    });
+    }));
     const sellingDateInput = document.getElementById("sellingCsvDate");
     if(sellingDateInput) sellingDateInput.addEventListener("change", (e)=>{ sellingCsvDate = e.target.value; render(); });
     // Download record: a flagged day's chip opens that day (its banner then lists every item and what to do)
-    document.querySelectorAll("[data-dlday]").forEach(el=> el.addEventListener("click", ()=>{ sellingCsvDate = el.dataset.dlday; render(); const inp = document.getElementById("sellingCsvDate"); if(inp) inp.scrollIntoView({behavior:"smooth", block:"center"}); }));
+    document.querySelectorAll("[data-dlday]").forEach(el=> el.addEventListener("click", ()=>{ sellingCsvDate = el.dataset.dlday; openPriceSection_(el.dataset.dlsec || "export"); }));
     const saveBuffersBtn = document.getElementById("saveSageBuffers");
     if(saveBuffersBtn) saveBuffersBtn.addEventListener("click", ()=>{
       document.querySelectorAll("[data-sagebuffer-input]").forEach(inp=>{
