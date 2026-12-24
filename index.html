@@ -616,6 +616,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.24b  — Price Export: the Sent record section is now part of Send to Sage (owner: "so they are together"). The download record and the prices sent sit below the day's export list, and a flagged day still opens that day at the top.
 //  v2026.12.24a  — Price Export is split into five sections with buttons across the top, one shown at a time, so there is far less scrolling (owner, 24 Dec 2026): Send to Sage (date, push, cost file, the day's export list, manual price file), Check Sage, Suggested prices (each item's margin and Min price, with its own Save button; the long list scrolls inside its own box), Margins & wastage, and Sent record (download record + prices sent). The three tiles on Suggested prices now filter the list when clicked. Leaving a section with typed changes that are not saved asks first. A flagged day in the download record opens that day.
 //  v2026.12.22a  — Market Product Mapping: Tshwane lines now fill in their own size like JHB ones. Tshwane's pack code ends in the pack's kg (AJ10 = 10kg bag, AT20 = 20kg, DH5 = 5kg), so once a Base Product is picked the size is that kg ÷ the product's standard weight (Leeks - KG: DH5 = 5). Sizes already typed for Tshwane lines are left as they are and are not flagged.
 //  v2026.12.19c  — Price Export opens and responds faster: its price workings for the last two weeks are now kept until the data changes, instead of being worked out again on every click, and numbers are formatted faster across the app. Same figures.
@@ -695,7 +696,7 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.24a";
+const APP_VERSION = "v2026.12.24b";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
@@ -769,7 +770,7 @@ let sellingPriceCategoryFilter = "";
 let sellingPriceSearch = "";
 let sellingPriceTile = ""; // Suggested prices tiles: "" | priced | deal | nocost
 let sellingPriceSection = "export"; // which section of Price Export is open
-const PRICE_SECTIONS = {export:"Send to Sage", check:"Check Sage", prices:"Suggested prices", margins:"Margins & wastage", sent:"Sent record"};
+const PRICE_SECTIONS = {export:"Send to Sage", check:"Check Sage", prices:"Suggested prices", margins:"Margins & wastage"};
 // Opens a section from the top. Typed-but-unsaved margins live only on the screen, so ask before leaving them.
 function openPriceSection_(k){
   if(hasUnsavedInlineEdit() && !confirm("You have changes on this section that aren't saved.\n\nLeave without saving them?")) return false;
@@ -8028,7 +8029,7 @@ function renderSellingPrices(){
     </tr>`).join("");
   // Sorted by the purchase date each file was for, newest first (then by when it was downloaded).
   const dlHistory = (DATA.costCsvDownloads||[]).slice().sort((a,b)=> String(b.exportDate||"").localeCompare(String(a.exportDate||"")) || (String(b.downloadedDate)+String(b.downloadedTime)).localeCompare(String(a.downloadedDate)+String(a.downloadedTime)));
-  const dlStrip = sec!=="sent" ? "" : Array.from({length:14}, (_,i)=>{
+  const dlStrip = sec!=="export" ? "" : Array.from({length:14}, (_,i)=>{
     const dd = new Date(todaySA()+"T00:00:00Z"); dd.setUTCDate(dd.getUTCDate()-i);
     const d = dd.toISOString().slice(0,10); // a PURCHASE date (South African calendar day)
     const got = costCsvDownloadsFor(d);
@@ -8106,7 +8107,7 @@ function renderSellingPrices(){
   // an unfiltered "Update all shown" is still fully visible (the card already scrolls at 400px tall).
   const RECENT_QUOTES_LIMIT = 500;
   const filteredItemNames = new Set(filtered.map(r=>r.item));
-  const matchingQuotes = sec!=="sent" ? [] : (DATA.priceQuotes||[]).filter(q=> filteredItemNames.has(q.item));
+  const matchingQuotes = sec!=="export" ? [] : (DATA.priceQuotes||[]).filter(q=> filteredItemNames.has(q.item));
   const recentQuotes = matchingQuotes.slice().sort((a,b)=> (b.date||"").localeCompare(a.date||"") || (b.time||"").localeCompare(a.time||"")).slice(0, RECENT_QUOTES_LIMIT);
   const recentRows = recentQuotes.map(q=> `
     <tr>
@@ -8165,7 +8166,33 @@ function renderSellingPrices(){
         ${sagePriceListFile && plMissing.length ? `<div class="banner critical" style="margin-top:10px;">⛔ ${plMissing.length} item${plMissing.length===1?"":"s"} in this export ${plMissing.length===1?"isn't":"aren't"} in the uploaded Items file (${plMissing.slice(0,8).map(r=>esc((r.itemCode||"no code")+" · "+r.item)).join("; ")}${plMissing.length>8?` and ${plMissing.length-8} more`:""}). Their price lists would be zeroed in Sage, so the download is blocked — check the Item code in Item Setup, or re-export the Items list from Sage.</div>` : ""}
       </div>
     </details>
-`,
+    <div class="card">
+      <div class="cardhead"><div><h3>Download record</h3><div class="desc">Every price export and cost file download is logged with who and when — the <b>File</b> column says which one (Selling prices or Cost). Each day below is a <strong>received date</strong> (deliveries are exported on the day they arrive, whichever day they were ordered) — ✓ means the price export for that day's buying has been downloaded (whenever it was downloaded), ✗ means it hasn't, – means nothing was received that day. Last 14 purchase dates (today first):</div></div></div>
+      <div class="cardbody">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">${dlStrip}</div>
+        <div class="tablewrap" style="max-height:260px;overflow-y:auto;"><table>
+          <thead><tr><th>Received date</th><th>Downloaded</th><th>File</th><th>Company</th><th>By</th><th class="num">Rows</th></tr></thead>
+          <tbody>${dlRows || `<tr><td colspan="6" class="empty">No downloads recorded yet.</td></tr>`}</tbody>
+        </table></div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="cardhead"><div><h3>Price history (sent to Sage)</h3><div class="desc">Every price sent in a downloaded Price Export for the item(s) currently shown, most recent first (dated by purchase date). Narrow it down with the search or category.</div></div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
+          <div class="field" style="min-width:170px;"><label>Search item</label><input type="text" id="sellingPriceSearchBox" placeholder="Search…" value="${esc(sellingPriceSearch)}"></div>
+          <div class="field" style="min-width:170px;"><label>Filter by category</label><select id="sellingPriceCategoryFilterSel">${categoryFilterOptions}</select></div>
+        </div>
+      </div>
+      ${matchingQuotes.length > RECENT_QUOTES_LIMIT ? `<div class="helptext" style="padding:0 16px 12px;">Showing the most recent ${RECENT_QUOTES_LIMIT} of ${matchingQuotes.length} matching records — narrow with the search or a category to find an older one.</div>` : ""}
+      <div class="cardbody" style="padding:0;">
+        <div class="tablewrap" style="border:none;border-radius:0;max-height:400px;overflow-y:auto;">
+          <table>
+            <thead><tr><th>Date</th><th>Item</th><th class="num">Price</th><th class="num">Cost at the time</th><th class="num">Margin</th><th>Downloaded by</th></tr></thead>
+            <tbody>${recentRows || `<tr><td colspan="6" class="empty">No prices sent yet${(sellingPriceCategoryFilter || q) ? " for the current filter" : ""} — history builds up as exports are downloaded.</td></tr>`}</tbody>
+          </table>
+        </div>
+      </div>
+    </div>`,
     check: ()=> renderSageCheckCard_(exportDate),
     prices: ()=> `
     <div class="cardrow">
@@ -8215,34 +8242,6 @@ function renderSellingPrices(){
       </div>
     </div>
 `,
-    sent: ()=> `
-    <div class="card">
-      <div class="cardhead"><div><h3>Download record</h3><div class="desc">Every price export and cost file download is logged with who and when — the <b>File</b> column says which one (Selling prices or Cost). Each day below is a <strong>received date</strong> (deliveries are exported on the day they arrive, whichever day they were ordered) — ✓ means the price export for that day's buying has been downloaded (whenever it was downloaded), ✗ means it hasn't, – means nothing was received that day. Last 14 purchase dates (today first):</div></div></div>
-      <div class="cardbody">
-        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;">${dlStrip}</div>
-        <div class="tablewrap" style="max-height:260px;overflow-y:auto;"><table>
-          <thead><tr><th>Received date</th><th>Downloaded</th><th>File</th><th>Company</th><th>By</th><th class="num">Rows</th></tr></thead>
-          <tbody>${dlRows || `<tr><td colspan="6" class="empty">No downloads recorded yet.</td></tr>`}</tbody>
-        </table></div>
-      </div>
-    </div>
-    <div class="card">
-      <div class="cardhead"><div><h3>Price history (sent to Sage)</h3><div class="desc">Every price sent in a downloaded Price Export for the item(s) currently shown, most recent first (dated by purchase date). Narrow it down with the search or category.</div></div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end;">
-          <div class="field" style="min-width:170px;"><label>Search item</label><input type="text" id="sellingPriceSearchBox" placeholder="Search…" value="${esc(sellingPriceSearch)}"></div>
-          <div class="field" style="min-width:170px;"><label>Filter by category</label><select id="sellingPriceCategoryFilterSel">${categoryFilterOptions}</select></div>
-        </div>
-      </div>
-      ${matchingQuotes.length > RECENT_QUOTES_LIMIT ? `<div class="helptext" style="padding:0 16px 12px;">Showing the most recent ${RECENT_QUOTES_LIMIT} of ${matchingQuotes.length} matching records — narrow with the search or a category to find an older one.</div>` : ""}
-      <div class="cardbody" style="padding:0;">
-        <div class="tablewrap" style="border:none;border-radius:0;max-height:400px;overflow-y:auto;">
-          <table>
-            <thead><tr><th>Date</th><th>Item</th><th class="num">Price</th><th class="num">Cost at the time</th><th class="num">Margin</th><th>Downloaded by</th></tr></thead>
-            <tbody>${recentRows || `<tr><td colspan="6" class="empty">No prices sent yet${(sellingPriceCategoryFilter || q) ? " for the current filter" : ""} — history builds up as exports are downloaded.</td></tr>`}</tbody>
-          </table>
-        </div>
-      </div>
-    </div>`,
   };
   return `
     <div class="pagehead">
