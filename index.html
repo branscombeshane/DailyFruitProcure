@@ -615,6 +615,7 @@ function yesterdaySA(){ const d = new Date(todaySA()+"T00:00:00Z"); d.setUTCDate
 function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 // Shown at the bottom of the sidebar so it is obvious which version of the app a browser has actually loaded.
 // VERSION HISTORY (newest first). The menu shows only APP_VERSION; quote it when asking for a change so the exact build is known.
+//  v2026.12.31a  — Search a product's last purchases (owner, 31 Dec 2026: "Where can I search a product to see all the last few purchases"). Price History now opens with a search box: type a product (or a supplier, agent or person) and the latest purchases show with date, supplier and agent, quantity, weight, price, change from the purchase before, who bought and who received. Orders still waiting and orders that never arrived are listed too. With one product chosen its price chart sits below the list. The old product card at the bottom of the page and the "Products tracked" tile are gone: the search card replaces them.
 //  v2026.12.24f  — Recommended standard weights on Price Export > Weights (owner, 24 Dec 2026): when a product's average weight at Receiving is steadily 5% or more off its standard (5+ deliveries on 3+ days, nearly all in the same direction, in the last 14 / 30 / 60 / 90 days), the app recommends a new standard, shows what the KG price becomes, and one button changes the KG item and its cut items in Item Setup. The scale reads the box too, so a heavier product first asks for the weight of an empty box, which then comes off every weight of that product. Deliveries converted on the old standard are worked out again on the new one. Needs the new server.
 //  v2026.12.24e  — The weights on the market statement are no longer used (owner, 24 Dec 2026: "The weights printed on the statement are never accurate and in my opinion shouldn't be used"). Gone from Price Export > Weights and from Standard weights; "Price needed" goes by the scale only, and Receiving's weight is no longer matched to a market box size. Market vs Receiving compares the packs counted with the packs on the statement, and price per pack with price per pack, on days that were weighed: 60 melons bought and 60 counted match, whatever they weigh.
 //  v2026.12.24d  — Receiving asks only for the count and the weight of 1 box (owner, 24 Dec 2026: "They must just put the weight that they receiving it as and then the system must work with that data"). "A normal box is 18kg" and "different size?" are gone. The app works it out: 15% under to 25% over the standard weight is a normal box; anything else is another size and is converted to normal boxes by weight. Melons and bunches are always counted as they are (60 melons stay 60). Only a wildly wrong weight gets one question, without showing the normal weight. Confirm Prices keeps Receiving's size: dropping it asks first, and an earlier delivery's size no longer opens on a weighed one.
@@ -699,12 +700,13 @@ function costCsvTooEarly(dateStr){ return !dateStr || dateStr >= todaySA(); }
 //  v2026.10.26b  — Market Product Mapping: pack size calculator (works out Pack size + Receiving pack)
 //  v2026.10.26a  — footer shows only the version number (this list replaces the long on-screen text)
 //  Everything below was the on-screen build text up to 2026-10-23, newest first: Market vs Receiving audit + optional Receiving pack in the mapping | Price Export: only changed costs flag a day as outdated, not margin/min-price changes | GP Watch table: Short of target column + sticky product name | Phone menu button | Product GP Watch (from the Item Sales reports) | Made-to-order items can be removed from the stock take | Received-date grouping, changed-since-download check, queued download saves, lighter saves, stock take completeness checks, tick-box page access
-const APP_VERSION = "v2026.12.24f";
+const APP_VERSION = "v2026.12.31a";
 const APP_BUILD = APP_VERSION; // kept as an alias in case anything else reads it
 
 // Defaults to today (Shane's ask) rather than "All dates" — Purchase Costs is checked day-to-day far more
 // often than it's audited in bulk, so opening the tab should land on today's entries, not the full history.
-let priceHistorySelectedProduct = null; // which base product's chart is showing on the Price History page
+let priceHistorySelectedProduct = null; // the one product picked in the purchase search on the Price History page (null = all)
+let purchaseSearch = "", purchaseShown = 15; // its search box, and how many purchases are listed
 // which of the three alert-type stat tiles at the top of Price History is active: "" (Alerts, all of
 // them), "up" (Big increases only), or "down" (Big drops only) — filters the Recent alerts table below.
 let priceHistoryAlertFilter = "";
@@ -6387,7 +6389,7 @@ function renderPriceChart(baseProduct, points){
   let lo = Math.min(...costs), hi = Math.max(...costs);
   if(lo===hi){ lo = lo*0.9; hi = (hi*1.1)||1; }
   const span = hi-lo, pad = span*0.12;
-  lo -= pad; hi += pad;
+  lo = Math.max(0, lo-pad); hi += pad; // a price is never below R0
   const xAt = i => padL + (points.length===1 ? plotW/2 : (i/(points.length-1))*plotW);
   const yAt = v => padT + plotH - ((v-lo)/(hi-lo))*plotH;
 
@@ -6404,7 +6406,7 @@ function renderPriceChart(baseProduct, points){
 
   const labelEvery = Math.max(1, Math.ceil(points.length/9));
   const xLabels = points.map((p,i)=>{
-    if(i%labelEvery!==0 && i!==points.length-1) return "";
+    if(i!==points.length-1 && (i%labelEvery!==0 || points.length-1-i<labelEvery)) return ""; // none so close to the last date that they overlap
     // First/last labels anchor to start/end instead of centering, so a full "YYYY-MM-DD" string at the
     // very edge of the plot never overflows past the SVG's own viewBox and gets clipped.
     const anchor = i===0 ? "start" : (i===points.length-1 ? "end" : "middle");
@@ -6439,19 +6441,89 @@ function priceStatBlock(label, filterValue, count, color, small){
   </div>`;
 }
 
+// ---- Purchase search (owner, 31 Dec 2026: "Where can I search a product to see all the last few purchases") ----
+// Every logged buy, newest first: received, still waiting, and never arrived. `prev` = the confirmed price of the purchase of the
+// same product before it, so each line can show its own change (the chart uses the day's average instead).
+function purchaseLines_(){
+  const key = p=> String(p.date||p.receivedDate||"")+" "+String(p.loggedTime||p.receivedTime||"");
+  const lines = (DATA.purchaseCosts||[]).filter(p=> p.baseProduct).map((p,i)=> ({p, i, k:key(p)})).sort((a,b)=> a.k.localeCompare(b.k) || a.i-b.i);
+  const last = new Map();
+  lines.forEach(l=>{
+    if(!hasConfirmedPrice(l.p) || !(Number(l.p.receivedCost)>0)) return;
+    l.cost = Number(l.p.receivedCost); l.prev = last.has(l.p.baseProduct) ? last.get(l.p.baseProduct) : null;
+    last.set(l.p.baseProduct, l.cost);
+  });
+  return lines.reverse();
+}
+function purchaseDay_(d){ return !d ? "—" : shortDayLabel(d)+(String(d).slice(0,4)!==todaySA().slice(0,4) ? " "+String(d).slice(0,4) : ""); }
+function renderPurchaseSearch_(alertPct){
+  const all = purchaseLines_(), names = Array.from(new Set(all.map(l=> l.p.baseProduct))).sort((a,b)=> a.localeCompare(b));
+  if(priceHistorySelectedProduct && !names.includes(priceHistorySelectedProduct)) priceHistorySelectedProduct = null;
+  const words = purchaseSearch.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const has = t=>{ t = t.toLowerCase(); return words.every(w=> t.includes(w)); };
+  const found = words.length ? all.filter(({p})=> has([p.baseProduct, p.supplier, p.agent, p.noOrder ? "" : p.loggedBy, p.receivedBy].filter(Boolean).join(" "))) : all;
+  const byName = words.length ? names.filter(has) : [];
+  const chosen = priceHistorySelectedProduct || (byName.length===1 ? byName[0] : null); // the search fits one product only: that is the one
+  const list = chosen ? found.filter(l=> l.p.baseProduct===chosen) : found;
+  // Several products fit: one button each, most bought first
+  const count = new Map(); found.forEach(l=> count.set(l.p.baseProduct, (count.get(l.p.baseProduct)||0)+1));
+  const hits = Array.from(count.keys()).sort((a,b)=> (byName.includes(b)?1:0)-(byName.includes(a)?1:0) || count.get(b)-count.get(a) || a.localeCompare(b));
+  const top = hits.slice(0,12); if(chosen && hits.includes(chosen) && !top.includes(chosen)) top.push(chosen);
+  const buttons = words.length && hits.length>1 ? `<div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:10px;">${top.map(bp=> `<button class="btn small${bp===chosen?" primary":""}" data-purchase-product="${esc(bp)}" title="${bp===chosen?"Click to show all again":"Show only this product"}">${esc(bp)} (${count.get(bp)})</button>`).join("")}${hits.length>top.length ? `<span class="helptext" style="align-self:center;">and ${hits.length-top.length} more: type more to narrow it down</span>` : ""}</div>` : "";
+  const num = v=> fmtNum(Number(v)||0, (Number(v)||0)%1 ? 1 : 0);
+  const kg = v=> String(v>=1 ? Math.round(v*100)/100 : Math.round(v*1000)/1000)+"kg";
+  const small = t=> `<div class="helptext">${t}</div>`;
+  const rows = list.slice(0, purchaseShown).map(l=>{
+    const p = l.p, got = isReceived(p), never = isNotReceived(p);
+    const under = got ? (p.receivedDate!==p.date ? small("received "+esc(purchaseDay_(p.receivedDate))) : "") : never ? "" : small("not delivered yet");
+    const notes = [];
+    if(got && receivingDiscrepancy(p)) notes.push("ordered "+num(p.qty));
+    if(got && hasPack_(p) && Number(p.receivedQty)!==Number(physQty(p))) notes.push("counted as "+num(p.receivedQty));
+    const qty = got ? num(physQty(p)) : (p.qty!==undefined && p.qty!==null && p.qty!=="" ? num(p.qty) : "—");
+    const w = Number(p.weighedKg)>0 ? kg(Number(p.weighedKg)/(Number(p.weighedPacks)||1)) : "—";
+    const guess = got && hasCostValue(p) ? p.receivedCost : p.cost; // nobody has confirmed it: what was typed when ordering
+    const price = l.cost!==undefined ? `<b>${money(l.cost)}</b>` : (guess!==undefined && guess!==null && guess!=="" ? money(guess) : "—")+(got ? small("not confirmed yet") : guess ? small("order price") : "");
+    const ch = l.cost!==undefined && l.prev>0 ? l.cost/l.prev-1 : null, r = ch===null ? 0 : Math.round(ch*100);
+    const change = ch===null ? "—" : r===0 ? `<span class="helptext">same</span>` : Math.abs(ch)>=alertPct ? chip((ch>0?"▲ +":"▼ ")+r+"%", ch>0?"critical":"good") : (r>0?"+":"")+r+"%";
+    return `<tr>
+      <td style="white-space:nowrap;">${esc(purchaseDay_(p.date||p.receivedDate))}${under}</td>
+      ${chosen ? "" : `<td>${esc(p.baseProduct)}</td>`}
+      <td>${esc(p.supplier||"—")}${p.agent ? small(esc(p.agent)) : ""}</td>
+      <td class="num">${qty}${notes.map(small).join("")}</td>
+      <td class="num">${w}</td>
+      <td class="num">${price}</td>
+      <td class="num">${change}</td>
+      <td>${p.noOrder ? `<span class="helptext">no order</span>` : esc(p.loggedBy||"—")}</td>
+      <td>${never ? chip("Not received","critical")+(p.notReceivedReason ? small(esc(p.notReceivedReason)) : "") : got ? esc(p.receivedBy||"—") : chip("Waiting","warn")}</td>
+    </tr>`; }).join("");
+  const points = chosen ? priceHistoryForProduct(chosen) : [], never = list.filter(l=> isNotReceived(l.p)).length;
+  return `
+    <div class="card" id="purchaseSearchCard" style="scroll-margin-top:70px;">
+      <div class="cardhead">
+        <div><h3>${chosen ? esc(chosen) : "Last purchases"}</h3><div class="desc">${list.length ? `${fmtNum(list.length,0)} purchase${list.length===1?"":"s"}${words.length||chosen?"":" of "+names.length+" products"}${never ? " ("+fmtNum(never,0)+" never arrived)" : ""}, newest first.` : "Nothing found."} Weight is 1 box on Receiving's scale. Change is against the purchase before it.</div></div>
+      </div>
+      <div class="cardbody">
+        <div style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end;">
+          <div class="field" style="flex:1 1 220px;"><label>Search</label><input type="text" id="purchaseSearchBox" autocomplete="off" placeholder="Type a product, supplier or person…" value="${esc(purchaseSearch)}"></div>
+          <div class="field" style="flex:1 1 200px;"><label>Or pick a product</label><select id="priceHistoryProductSel"><option value="">All products</option>${names.map(bp=>`<option value="${esc(bp)}" ${bp===chosen?"selected":""}>${esc(bp)}</option>`).join("")}</select></div>
+          ${words.length||chosen ? `<button class="btn" id="purchaseSearchClear">Clear</button>` : ""}
+        </div>
+        ${buttons}
+      </div>
+      <div class="cardbody" style="padding:0;">
+        <div class="tablewrap" style="border:none;border-radius:0;"><table>
+          <thead><tr><th>Bought</th>${chosen?"":"<th>Product</th>"}<th>Supplier</th><th class="num">Quantity</th><th class="num">Weight</th><th class="num">Price</th><th class="num">Change</th><th>Bought by</th><th>Received by</th></tr></thead>
+          <tbody id="purchaseRows">${rows || `<tr><td colspan="${chosen?8:9}" class="empty">No purchases match. Check the spelling, or press Clear.</td></tr>`}</tbody>
+        </table></div>
+        ${list.length>purchaseShown ? `<div style="padding:12px 16px;"><button class="btn small" id="purchaseMore">Show ${Math.min(50, list.length-purchaseShown)} more</button> <span class="helptext">${purchaseShown} of ${fmtNum(list.length,0)} shown</span></div>` : ""}
+      </div>
+      ${points.length ? `<div class="cardbody"><div class="helptext" style="margin-bottom:6px;">Price per delivery day, oldest to newest${words.length && !byName.includes(chosen) ? " (all suppliers)" : ""}</div>${renderPriceChart(chosen, points)}</div>` : ""}
+    </div>`;
+}
+
 function renderPriceHistory(){
   const alertPct = Number(DATA.shoppingList.priceAlertPct)||0.25;
   const alerts30 = recentPriceAlerts(30);
-  const productNames = Array.from(new Set(DATA.purchaseCosts.filter(p=>p.baseProduct && isReceived(p)).map(p=>p.baseProduct))).sort();
-
-  // Default to the biggest current alert if there is one — that's almost always what someone opening
-  // this page actually wants to see first — otherwise the first product alphabetically, otherwise none.
-  if(!priceHistorySelectedProduct || !productNames.includes(priceHistorySelectedProduct)){
-    priceHistorySelectedProduct = (alerts30[0] && alerts30[0].baseProduct) || productNames[0] || null;
-  }
-
-  const productOptions = productNames.map(bp=>`<option value="${esc(bp)}" ${bp===priceHistorySelectedProduct?"selected":""}>${esc(bp)}</option>`).join("");
-
   const alerts30Shown = priceHistoryAlertFilter ? alerts30.filter(a=> a.direction===priceHistoryAlertFilter) : alerts30;
   const alertRows = alerts30Shown.map(a=>`
     <tr>
@@ -6459,24 +6531,15 @@ function renderPriceHistory(){
       <td class="helptext">${esc(a.date)}</td>
       <td class="num">${money(a.prevCost)} → ${money(a.cost)}</td>
       <td>${chip((a.direction==="up"?"▲ +":"▼ ")+Math.round(a.changePct*100)+"%", a.direction==="up"?"critical":"good")}</td>
-      <td><button class="btn small" data-select-product="${esc(a.baseProduct)}">View chart</button></td>
-    </tr>`).join("");
-
-  const points = priceHistorySelectedProduct ? priceHistoryForProduct(priceHistorySelectedProduct) : [];
-  const tableRows = points.slice().reverse().map(p=>`
-    <tr>
-      <td class="helptext">${esc(p.date)}</td>
-      <td class="num">${money(p.cost)}</td>
-      <td class="num">${p.changePct!==null ? (p.changePct>=0?"+":"")+Math.round(p.changePct*100)+"%" : "—"}</td>
-      <td>${p.alert ? chip((p.alert==="up"?"▲ big increase":"▼ big drop"), p.alert==="up"?"critical":"good") : ""}</td>
+      <td><button class="btn small" data-select-product="${esc(a.baseProduct)}">See purchases</button></td>
     </tr>`).join("");
 
   return `
     <div class="pagehead">
-      <div><h2>Price History</h2><p>Tracks the received cost of every product purchase over time and flags any move of ${Math.round(alertPct*100)}% or more from one purchase to the next, up or down — so a price spike (or a supplier finally coming down) never goes unnoticed.</p></div>
+      <div><h2>Price History</h2><p>Search a product to see its last purchases. Below that, products whose price moved ${Math.round(alertPct*100)}% or more from one delivery to the next.</p></div>
     </div>
+    ${renderPurchaseSearch_(alertPct)}
     <div class="cardrow">
-      <div class="stat"><div class="label">Products tracked</div><div class="value">${productNames.length}</div></div>
       ${priceStatBlock("Alerts (30d)", "", alerts30.length, alerts30.length?'var(--warn)':'var(--good)')}
       ${priceStatBlock("Big increases (30d)", "up", alerts30.filter(a=>a.direction==='up').length, alerts30.some(a=>a.direction==='up')?'var(--critical)':'var(--good)')}
       ${priceStatBlock("Big drops (30d)", "down", alerts30.filter(a=>a.direction==='down').length, 'var(--good)')}
@@ -6498,21 +6561,6 @@ function renderPriceHistory(){
           <tbody>${alertRows || `<tr><td colspan="5" class="empty">${priceHistoryAlertFilter ? `No big ${priceHistoryAlertFilter==="up"?"increases":"drops"} in the last 30 days.` : "No big moves in the last 30 days."}</td></tr>`}</tbody>
         </table></div>
       </div>
-    </div>
-    <div class="card">
-      <div class="cardhead">
-        <div><h3>${priceHistorySelectedProduct ? esc(priceHistorySelectedProduct) : "Price chart"}</h3><div class="desc">Received cost per purchase, oldest to newest.</div></div>
-        <div class="field" style="min-width:220px;"><label>Product</label><select id="priceHistoryProductSel">${productOptions || `<option value="">No products with received purchases yet</option>`}</select></div>
-      </div>
-      <div class="cardbody">
-        ${priceHistorySelectedProduct ? renderPriceChart(priceHistorySelectedProduct, points) : `<div class="empty">Nothing to chart yet — once a purchase is logged and received, its price history will show up here.</div>`}
-      </div>
-      ${points.length ? `<div class="cardbody" style="padding-top:0;">
-        <div class="tablewrap" style="border:1px solid var(--line); border-radius:8px; max-height:320px; overflow-y:auto;"><table>
-          <thead><tr><th>Date</th><th class="num">Cost</th><th class="num">Change</th><th>Flag</th></tr></thead>
-          <tbody>${tableRows}</tbody>
-        </table></div>
-      </div>` : ""}
     </div>`;
 }
 
@@ -10206,11 +10254,19 @@ function wireTabEvents(){
 
   if(currentTab==="pricehistory"){
     const sel = document.getElementById("priceHistoryProductSel");
-    if(sel) sel.addEventListener("change", (e)=>{ priceHistorySelectedProduct = e.target.value || null; render(); });
+    const pickPurchases = (bp, keepText)=>{ priceHistorySelectedProduct = bp || null; if(!keepText) purchaseSearch = ""; purchaseShown = 15; render(); };
+    if(sel) sel.addEventListener("change", (e)=> pickPurchases(e.target.value));
+    const pBox = document.getElementById("purchaseSearchBox");
+    if(pBox) pBox.addEventListener("input", e=>{ purchaseSearch = e.target.value; priceHistorySelectedProduct = null; purchaseShown = 15; render(); }); // new text = a new search
+    const pClear = document.getElementById("purchaseSearchClear");
+    if(pClear) pClear.addEventListener("click", ()=>{ pickPurchases(null); const el = document.getElementById("purchaseSearchBox"); if(el) el.focus(); });
+    const pMore = document.getElementById("purchaseMore");
+    if(pMore) pMore.addEventListener("click", ()=>{ purchaseShown += 50; render(); });
+    document.querySelectorAll("[data-purchase-product]").forEach(btn=> btn.addEventListener("click", ()=> pickPurchases(priceHistorySelectedProduct===btn.dataset.purchaseProduct ? null : btn.dataset.purchaseProduct, true)));
     document.querySelectorAll("[data-select-product]").forEach(btn=>{
       btn.addEventListener("click", ()=>{
-        priceHistorySelectedProduct = btn.dataset.selectProduct;
-        render();
+        pickPurchases(btn.dataset.selectProduct);
+        const card = document.getElementById("purchaseSearchCard"); if(card) card.scrollIntoView({block:"start"});
       });
     });
     document.getElementById("savePriceAlertPct").addEventListener("click", ()=>{
